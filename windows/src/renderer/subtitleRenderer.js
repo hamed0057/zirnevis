@@ -131,6 +131,25 @@
     return `"Zirnevis_${style.font || 'VAZIRMATN_BLACK'}", "Zirnevis_VAZIRMATN_BLACK", sans-serif`;
   }
 
+  function findActiveWordIndex(words, timeMs) {
+    if (!words || words.length === 0) return -1;
+    for (let i = 0; i < words.length; i++) {
+      if (timeMs >= words[i].startMs && timeMs <= words[i].endMs) return i;
+    }
+    // Keep the most recently spoken word active across short inter-word pauses so
+    // highlight pills and active colors never flicker off between consecutive words!
+    let lastStarted = 0;
+    for (let i = 0; i < words.length; i++) {
+      if (timeMs >= words[i].startMs) lastStarted = i;
+    }
+    return lastStarted;
+  }
+
+  function easeOutCubic(t) {
+    const inv = 1 - Math.max(0, Math.min(1, t));
+    return 1 - inv * inv * inv;
+  }
+
   /**
    * Computes a lightweight state signature for any timestamp so the Exporter can skip
    * redrawing & PNG-encoding identical consecutive frames (5x-10x faster exports!).
@@ -142,10 +161,16 @@
     }
     const elapsed = timeMs - cue.startMs;
     const remaining = cue.endMs - timeMs;
-    const animActive = style.animation !== 'NONE' && (elapsed < 220 || remaining < 160);
-    const activeWordIdx = (cue.words || []).findIndex((w) => timeMs >= w.startMs && timeMs <= w.endMs);
+    const animActive = style.animation !== 'NONE' && (elapsed < 180 || remaining < 120);
+    const activeWordIdx = findActiveWordIndex(cue.words, timeMs);
+    const activeWord = activeWordIdx >= 0 ? cue.words[activeWordIdx] : null;
+    const wordElapsed = activeWord ? Math.max(0, timeMs - activeWord.startMs) : 9999;
 
-    if (animActive || style.preset === 'POPUP' || style.preset === 'TYPEWRITER' || style.preset === 'GLITCH_RGB') {
+    const preset = style.preset || 'INSTAGRAM';
+    const wordSlideActive = (preset === 'HIGHLIGHT' || preset === 'UNDERLINE') && wordElapsed < 110;
+    const wordPopActive = (preset === 'POPUP' || preset === 'HORMOZI' || preset === 'INSTAGRAM') && wordElapsed < 160;
+
+    if (animActive || wordSlideActive || wordPopActive || preset === 'TYPEWRITER' || preset === 'GLITCH_RGB') {
       // Quantize active animations cleanly at 30fps precision (every 33ms)
       return `ANIM|${cue.id}|${Math.floor(timeMs / 33)}|${activeWordIdx}`;
     }
@@ -160,6 +185,7 @@
     const fontSize = Math.max(13, Math.round(shortSide * 0.032));
     ctx.save();
     ctx.font = `700 ${fontSize}px "Zirnevis_VAZIRMATN_BOLD", sans-serif`;
+    ctx.direction = isRtlString(text) ? 'rtl' : 'ltr';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     const metrics = ctx.measureText(text);
@@ -238,7 +264,7 @@
     if (!cue || !cue.words || cue.words.length === 0) return null;
 
     const shortSide = Math.min(w, h);
-    const scaleFactor = shortSide / 480;
+    const scaleFactor = shortSide / 520;
     const fontSizePx = Math.max(14, (style.fontSizeSp || 38) * scaleFactor);
     const fontFamily = fontCssName(style);
     const preset = style.preset || 'INSTAGRAM';
@@ -312,15 +338,17 @@
       ctx.scale(animScale, animScale);
     }
 
+    const fullText = displayWords.map((d) => d.displayText).join(' ');
+    const rtl = isRtlString(fullText);
+
     ctx.font = `800 ${fontSizePx}px ${fontFamily}`;
+    ctx.direction = rtl ? 'rtl' : 'ltr';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     ctx.lineJoin = 'round';
     ctx.miterLimit = 2;
 
-    const fullText = displayWords.map((d) => d.displayText).join(' ');
-    const rtl = isRtlString(fullText);
-    const spaceW = Math.max(fontSizePx * 0.28, ctx.measureText(' ').width);
+    const spaceW = Math.max(fontSizePx * 0.36, ctx.measureText(' ').width * 1.15);
     const maxLineW = w * 0.86;
 
     // Wrap words into clean balanced lines
@@ -394,138 +422,174 @@
       ctx.restore();
     }
 
-    // 3. Draw Each Line & Word (RTL right-to-left OR LTR left-to-right)
-    let lineY = boxTop + padY + lineHeight * 0.5;
+    // 3. Pre-layout all word coordinates so Pass 1 (Highlight Pill / Underline) draws BEHIND all text
+    //    and Pass 2 (Strokes & Fills) draws cleanly ON TOP with zero overlap!
+    const activeWordIdx = findActiveWordIndex(cue.words, timeMs);
     const strokeW = Math.max(0, (style.strokeWidthPx || 0) * scaleFactor);
     const shadowR = Math.max(0, (style.shadowRadiusPx || 0) * scaleFactor);
 
-    for (const line of lines) {
-      // Position words from right to left for Persian RTL, or left to right for English LTR
+    const laidOut = [];
+    let lineY = boxTop + padY + lineHeight * 0.5;
+    lines.forEach((line, lineIdx) => {
       let cursorX = rtl ? line.width / 2 : -line.width / 2;
-
       for (const wd of line.words) {
-        const isActive = timeMs >= wd.startMs && timeMs <= wd.endMs;
-        const isSpoken = timeMs > wd.endMs;
         const wordCenterX = rtl ? cursorX - wd.width / 2 : cursorX + wd.width / 2;
-
-        // Per-word pop scale
-        let wordScale = wd.emphasisScale && wd.emphasisScale > 1.02 ? wd.emphasisScale : 1;
-        if (isActive && (preset === 'POPUP' || preset === 'HORMOZI' || preset === 'INSTAGRAM')) {
-          const wElapsed = Math.max(0, timeMs - wd.startMs);
-          const pop = wElapsed < 140 ? 1 + Math.sin((wElapsed / 140) * Math.PI) * 0.18 : 1.07;
-          wordScale *= pop;
-        }
-
-        // Choose exact word fill color
-        let fillColor = normalizeColor(style.textColor || '#FFFFFF');
-        if (wd.emphasisColor) {
-          fillColor = normalizeColor(wd.emphasisColor);
-        } else if (preset === 'HORMOZI') {
-          fillColor = isActive ? HORMOZI_CYCLE[wd.index % HORMOZI_CYCLE.length] : normalizeColor(style.textColor || '#FFFFFF');
-        } else if (preset === 'KARAOKE') {
-          fillColor = (isActive || isSpoken) ? normalizeColor(style.activeWordColor || '#FFD43B') : normalizeColor(style.textColor || '#FFFFFF');
-        } else if (isActive && preset !== 'CLASSIC' && preset !== 'MINIMAL' && preset !== 'SINGLE_WORD') {
-          fillColor = normalizeColor(style.activeWordColor || '#FFD43B');
-        }
-
-        ctx.save();
-        ctx.translate(wordCenterX, lineY);
-        if (Math.abs(wordScale - 1) > 0.005) {
-          ctx.scale(wordScale, wordScale);
-        }
-        ctx.font = `800 ${fontSizePx}px ${fontFamily}`;
-
-        // Active Highlight Pill behind active word
-        if (isActive && preset === 'HIGHLIGHT') {
-          const hpPadX = fontSizePx * 0.24;
-          const hpPadY = fontSizePx * 0.14;
-          const hpW = wd.width + hpPadX * 2;
-          const hpH = fontSizePx * 1.12 + hpPadY * 2;
-          roundRectPath(ctx, -hpW / 2, -hpH / 2, hpW, hpH, fontSizePx * 0.28);
-          ctx.fillStyle = normalizeColor(style.highlightPillColor || '#FF3B5C');
-          ctx.fill();
-        }
-
-        // Animated Underline beneath active word
-        if (isActive && preset === 'UNDERLINE') {
-          const uH = Math.max(4, fontSizePx * 0.12);
-          const uY = fontSizePx * 0.54;
-          ctx.save();
-          ctx.shadowColor = normalizeColor(style.activeWordColor || '#FF5733');
-          ctx.shadowBlur = 14 * scaleFactor;
-          roundRectPath(ctx, -wd.width / 2, uY, wd.width, uH, uH / 2);
-          ctx.fillStyle = normalizeColor(style.activeWordColor || '#FF5733');
-          ctx.fill();
-          ctx.restore();
-        }
-
-        // Special Preset Effects: 3D Comic Extrusion / Glitch RGB / Neon Multi-Glow / Fire Gradient
-        if (preset === 'COMIC_3D') {
-          const depth = Math.max(4, Math.round(6 * scaleFactor));
-          ctx.fillStyle = '#000000';
-          for (let d = depth; d >= 1; d--) {
-            ctx.fillText(wd.displayText, d * 0.9, d * 1.15);
-          }
-        } else if (preset === 'GLITCH_RGB') {
-          const jitter = isActive ? Math.max(3, 4.5 * scaleFactor) : Math.max(2, 2.5 * scaleFactor);
-          ctx.fillStyle = 'rgba(255, 42, 95, 0.85)';
-          ctx.fillText(wd.displayText, -jitter, -jitter * 0.25);
-          ctx.fillStyle = 'rgba(0, 240, 255, 0.85)';
-          ctx.fillText(wd.displayText, jitter, jitter * 0.25);
-        } else if (preset === 'NEON') {
-          ctx.save();
-          ctx.shadowColor = normalizeColor(isActive ? (style.activeWordColor || '#7DF9FF') : (style.neonGlowColor || '#FF2E93'));
-          ctx.shadowBlur = Math.max(14, shadowR * 1.35);
-          ctx.fillStyle = fillColor;
-          ctx.fillText(wd.displayText, 0, 0);
-          ctx.restore();
-        }
-
-        // Drop Shadow
-        if (shadowR > 0 && preset !== 'COMIC_3D' && preset !== 'NEON') {
-          ctx.shadowColor = style.shadowColor || 'rgba(0,0,0,0.82)';
-          ctx.shadowBlur = shadowR;
-          ctx.shadowOffsetX = 0;
-          ctx.shadowOffsetY = Math.max(1.5, 2.5 * scaleFactor);
-        }
-
-        // Stroke Outline
-        if (strokeW > 0.3) {
-          ctx.lineWidth = strokeW;
-          ctx.strokeStyle = normalizeColor(style.strokeColor || '#000000');
-          ctx.strokeText(wd.displayText, 0, 0);
-        }
-
-        // Fill (Fire Gradient or Solid)
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetY = 0;
-        if (preset === 'GRADIENT_FIRE' && !wd.emphasisColor) {
-          const grad = ctx.createLinearGradient(0, -fontSizePx * 0.55, 0, fontSizePx * 0.55);
-          if (isActive) {
-            grad.addColorStop(0, '#FFF59D');
-            grad.addColorStop(0.5, '#FF8F00');
-            grad.addColorStop(1, '#FF2E7E');
-          } else {
-            grad.addColorStop(0, '#FFFDE7');
-            grad.addColorStop(1, '#FFD43B');
-          }
-          ctx.fillStyle = grad;
-        } else {
-          ctx.fillStyle = fillColor;
-        }
-        ctx.fillText(wd.displayText, 0, 0);
-        ctx.restore();
-
+        laidOut.push({
+          wd,
+          lineIdx,
+          centerX: wordCenterX,
+          centerY: lineY,
+          left: wordCenterX - wd.width / 2,
+          right: wordCenterX + wd.width / 2,
+          width: wd.width
+        });
         cursorX = rtl ? (cursorX - wd.width - spaceW) : (cursorX + wd.width + spaceW);
       }
-
       lineY += lineHeight;
+    });
+
+    // Pass 1: Smooth sliding Highlight Pill or Underline Sweep BEHIND all word texts
+    const activeItemIdx = laidOut.findIndex((it) => it.wd.index === activeWordIdx);
+    if (activeItemIdx >= 0 && (preset === 'HIGHLIGHT' || preset === 'UNDERLINE')) {
+      const cur = laidOut[activeItemIdx];
+      let targetLeft = cur.left;
+      let targetRight = cur.right;
+      if (activeItemIdx > 0) {
+        const prev = laidOut[activeItemIdx - 1];
+        const wElapsed = Math.max(0, timeMs - cur.wd.startMs);
+        if (prev.lineIdx === cur.lineIdx && wElapsed < 95) {
+          const t = easeOutCubic(wElapsed / 95);
+          targetLeft = prev.left + (cur.left - prev.left) * t;
+          targetRight = prev.right + (cur.right - prev.right) * t;
+        }
+      }
+
+      if (preset === 'HIGHLIGHT') {
+        const hpPadX = fontSizePx * 0.18;
+        const hpPadY = fontSizePx * 0.13;
+        const hpX = targetLeft - hpPadX;
+        const hpY = cur.centerY - (fontSizePx * 1.10) / 2 - hpPadY;
+        const hpW = (targetRight - targetLeft) + hpPadX * 2;
+        const hpH = fontSizePx * 1.10 + hpPadY * 2;
+        ctx.save();
+        roundRectPath(ctx, hpX, hpY, hpW, hpH, fontSizePx * 0.28);
+        ctx.fillStyle = normalizeColor(style.highlightPillColor || '#FF3B5C');
+        ctx.fill();
+        ctx.restore();
+      } else if (preset === 'UNDERLINE') {
+        const uH = Math.max(4, fontSizePx * 0.12);
+        const uY = cur.centerY + fontSizePx * 0.54;
+        ctx.save();
+        ctx.shadowColor = normalizeColor(style.activeWordColor || '#FF5733');
+        ctx.shadowBlur = 14 * scaleFactor;
+        roundRectPath(ctx, targetLeft - 3 * scaleFactor, uY, (targetRight - targetLeft) + 6 * scaleFactor, uH, uH / 2);
+        ctx.fillStyle = normalizeColor(style.activeWordColor || '#FF5733');
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Pass 2: Draw all words ON TOP of pills/underlines (draw active popped word last so it sits on top)
+    const drawOrder = (preset === 'POPUP' || preset === 'HORMOZI' || preset === 'INSTAGRAM')
+      ? [...laidOut].sort((a, b) => (a.wd.index === activeWordIdx ? 1 : 0) - (b.wd.index === activeWordIdx ? 1 : 0))
+      : laidOut;
+
+    for (const item of drawOrder) {
+      const wd = item.wd;
+      const isActive = wd.index === activeWordIdx;
+      const isSpoken = wd.index < activeWordIdx;
+
+      // Per-word pop scale
+      let wordScale = wd.emphasisScale && wd.emphasisScale > 1.02 ? wd.emphasisScale : 1;
+      if (isActive && (preset === 'POPUP' || preset === 'HORMOZI' || preset === 'INSTAGRAM')) {
+        const wElapsed = Math.max(0, timeMs - wd.startMs);
+        const pop = wElapsed < 140 ? 1 + Math.sin((wElapsed / 140) * Math.PI) * 0.16 : 1.06;
+        wordScale *= pop;
+      }
+
+      // Choose exact word fill color
+      let fillColor = normalizeColor(style.textColor || '#FFFFFF');
+      if (wd.emphasisColor) {
+        fillColor = normalizeColor(wd.emphasisColor);
+      } else if (preset === 'HORMOZI') {
+        fillColor = isActive ? HORMOZI_CYCLE[wd.index % HORMOZI_CYCLE.length] : normalizeColor(style.textColor || '#FFFFFF');
+      } else if (preset === 'KARAOKE') {
+        fillColor = (isActive || isSpoken) ? normalizeColor(style.activeWordColor || '#FFD43B') : normalizeColor(style.textColor || '#FFFFFF');
+      } else if (isActive && preset !== 'CLASSIC' && preset !== 'MINIMAL' && preset !== 'SINGLE_WORD') {
+        fillColor = normalizeColor(style.activeWordColor || '#FFD43B');
+      }
+
+      ctx.save();
+      ctx.translate(item.centerX, item.centerY);
+      if (Math.abs(wordScale - 1) > 0.005) {
+        ctx.scale(wordScale, wordScale);
+      }
+      ctx.font = `800 ${fontSizePx}px ${fontFamily}`;
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+
+      // Special Preset Effects: 3D Comic Extrusion / Glitch RGB / Neon Multi-Glow / Fire Gradient
+      if (preset === 'COMIC_3D') {
+        const depth = Math.max(4, Math.round(6 * scaleFactor));
+        ctx.fillStyle = '#000000';
+        for (let d = depth; d >= 1; d--) {
+          ctx.fillText(wd.displayText, d * 0.9, d * 1.15);
+        }
+      } else if (preset === 'GLITCH_RGB') {
+        const jitter = isActive ? Math.max(3, 4.5 * scaleFactor) : Math.max(2, 2.5 * scaleFactor);
+        ctx.fillStyle = 'rgba(255, 42, 95, 0.85)';
+        ctx.fillText(wd.displayText, -jitter, -jitter * 0.25);
+        ctx.fillStyle = 'rgba(0, 240, 255, 0.85)';
+        ctx.fillText(wd.displayText, jitter, jitter * 0.25);
+      } else if (preset === 'NEON') {
+        ctx.save();
+        ctx.shadowColor = normalizeColor(isActive ? (style.activeWordColor || '#7DF9FF') : (style.neonGlowColor || '#FF2E93'));
+        ctx.shadowBlur = Math.max(14, shadowR * 1.35);
+        ctx.fillStyle = fillColor;
+        ctx.fillText(wd.displayText, 0, 0);
+        ctx.restore();
+      }
+
+      // Drop Shadow
+      if (shadowR > 0 && preset !== 'COMIC_3D' && preset !== 'NEON') {
+        ctx.shadowColor = style.shadowColor || 'rgba(0,0,0,0.82)';
+        ctx.shadowBlur = shadowR;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = Math.max(1.5, 2.5 * scaleFactor);
+      }
+
+      // Stroke Outline
+      if (strokeW > 0.3) {
+        ctx.lineWidth = strokeW;
+        ctx.strokeStyle = normalizeColor(style.strokeColor || '#000000');
+        ctx.strokeText(wd.displayText, 0, 0);
+      }
+
+      // Fill (Fire Gradient or Solid)
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      if (preset === 'GRADIENT_FIRE' && !wd.emphasisColor) {
+        const grad = ctx.createLinearGradient(0, -fontSizePx * 0.55, 0, fontSizePx * 0.55);
+        if (isActive) {
+          grad.addColorStop(0, '#FFF59D');
+          grad.addColorStop(0.5, '#FF8F00');
+          grad.addColorStop(1, '#FF2E7E');
+        } else {
+          grad.addColorStop(0, '#FFFDE7');
+          grad.addColorStop(1, '#FFD43B');
+        }
+        ctx.fillStyle = grad;
+      } else {
+        ctx.fillStyle = fillColor;
+      }
+      ctx.fillText(wd.displayText, 0, 0);
+      ctx.restore();
     }
 
     // 4. Optional Bilingual 2nd Line
     if (secText) {
       ctx.save();
       ctx.font = `700 ${secFontSize}px "Zirnevis_VAZIRMATN_BOLD", sans-serif`;
+      ctx.direction = isRtlString(secText) ? 'rtl' : 'ltr';
       const secY = boxTop + padY + textBlockH + secH * 0.5;
       if (strokeW > 0.3) {
         ctx.lineWidth = Math.max(2, strokeW * 0.6);

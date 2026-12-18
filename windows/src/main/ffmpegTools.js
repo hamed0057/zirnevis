@@ -370,11 +370,12 @@ class FfmpegTools {
     const exportDurationMs = Math.max(500, trimEndMs - trimStartMs);
     const exportDurSec = exportDurationMs / 1000;
 
+    const rawFps = Number(project.fps || 30);
     const fps = fpsChoice === '60'
       ? 60
       : fpsChoice === '30'
         ? 30
-        : Math.max(24, Math.min(60, Math.round(project.fps || 30)));
+        : (rawFps < 20 ? 30 : Math.max(24, Math.min(60, Math.round(rawFps))));
     const totalFrames = Math.max(1, Math.ceil(exportDurSec * fps));
 
     const hwEnc = useHardwareEncoding ? await this.detectBestH264Encoder() : {
