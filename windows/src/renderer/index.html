@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' zirnevis-media:; img-src 'self' zirnevis-media: data: blob:; media-src 'self' zirnevis-media: blob:; font-src 'self' zirnevis-media:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>زیرنویس خودکار استودیو — Zirnevis Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- ==================== GLOBAL DRAG & DROP OVERLAY ==================== -->
+    <div id="dropOverlay" class="drop-overlay hidden">
+      <div class="drop-overlay-card">
+        <div class="drop-icon">🎬</div>
+        <h2>فایل ویدیو یا صدا را اینجا رها کنید</h2>
+        <p>پشتیبانی از MP4، MOV، MKV، AVI، M4A، MP3، WAV، OGG (حتی چند فایل هم‌زمان برای صف دسته‌ای!)</p>
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 1: HOME DASHBOARD ==================== -->
+    <section id="viewHome" class="view-home">
+      <header class="home-topbar">
+        <div class="brand-block">
+          <img src="zirnevis-media://asset/icon.png" alt="زیرنویس خودکار" class="brand-logo" />
+          <div>
+            <div class="brand-title-row">
+              <h1>زیرنویس خودکار استودیو</h1>
+              <span class="badge-desktop">نسخه ویندوز Pro</span>
+            </div>
+            <p class="brand-subtitle">۱۰۰٪ رایگان و آفلاین • هوش مصنوعی بومی روی کامپیوتر شما</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <span id="hwEncoderBadge" class="pill pill-info" title="انکودر سخت‌افزاری شناسایی‌شده روی سیستم">⚡ بررسی سخت‌افزار...</span>
+          <button id="btnOpenBatch" class="btn btn-surface" title="پردازش دسته‌ای چند ویدیو پشت سر هم">
+            <span>📚</span> صف دسته‌ای <span id="batchCountPill" class="mini-counter hidden">0</span>
+          </button>
+          <button id="btnOpenVocab" class="btn btn-surface" title="ثبت اسم برند و اصطلاحات تخصصی پیج">
+            <span>📖</span> واژه‌نامه پیج
+          </button>
+          <button id="btnOpenGuide" class="btn btn-surface" title="راهنمای کامل و میانبرهای کیبورد">
+            <span>❓</span> راهنما
+          </button>
+          <button id="btnOpenModels" class="pill pill-model-warn">
+            <span class="dot"></span>
+            <span id="modelStatusText">در حال بررسی مدل...</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="home-main">
+        <!-- Hero Creation & Drop Zone -->
+        <div class="home-hero-grid">
+          <div class="hero-card">
+            <div class="hero-badge">✨ نسخه قدرتمند ویندوز — سریع‌تر، دقیق‌تر، با خروجی شفاف Alpha و 4K</div>
+            <h2>ویدیو یا ویس خود را انتخاب کنید یا همینجا بکشید و رها کنید</h2>
+            <p>تبدیل آفلاین گفتار فارسی و انگلیسی به زیرنویس متحرک با ۱۸ طرح وایرال، ۱۹ فونت فارسی، ۸ کادر استاندارد، خروجی Alpha برای پریمیر و صف دسته‌ای</p>
+            <div class="hero-cta-row">
+              <button id="btnPickVideo" class="btn btn-primary btn-lg">
+                <span>🎬</span> انتخاب ویدیو (MP4 / MOV / MKV)
+              </button>
+              <button id="btnPickAudio" class="btn btn-cyan btn-lg">
+                <span>🎙️</span> صدا به زیرنویس (M4A / MP3 / WAV)
+              </button>
+              <button id="btnPickBatch" class="btn btn-glass btn-lg">
+                <span>⚡</span> انتخاب چند فایل (صف دسته‌ای)
+              </button>
+            </div>
+          </div>
+
+          <div class="hero-features-card">
+            <h3>قابلیت‌های ویژه نسخه ویندوز</h3>
+            <ul class="pro-feature-list">
+              <li><span>🎞️</span> <b>ویدیوی شفاف واقعی (Alpha MOV / WebM)</b> برای پریمیر، افتر افکت و داوینچی</li>
+              <li><span>🚀</span> <b>موتور چند‌هسته‌ای OpenBLAS + شتاب‌دهنده گرافیکی</b> (تا ۱۰ برابر سریع‌تر)</li>
+              <li><span>📚</span> <b>صف پردازش دسته‌ای (Batch Queue)</b> برای ساخت خودکار زیرنویس ده‌ها فایل</li>
+              <li><span>💎</span> <b>خروجی 4K 60fps + فایل استایل‌دار ASS / SRT / VTT / JSON</b></li>
+              <li><span>🎯</span> <b>تایم‌لاین حرفه‌ای با زوم ۸ برابر</b> و میانبرهای کیبورد (Space, Ctrl+Z, Ctrl+E)</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Projects Grid -->
+        <div class="section-header">
+          <div>
+            <h2>پروژه‌های ذخیره‌شده</h2>
+            <span id="projectsCountLabel" class="muted-text">۰ پروژه</span>
+          </div>
+          <div class="section-tools">
+            <input id="projectSearchInput" type="search" class="input-search" placeholder="جستجو در پروژه‌ها..." />
+          </div>
+        </div>
+
+        <div id="projectsGrid" class="projects-grid"></div>
+      </main>
+    </section>
+
+    <!-- ==================== VIEW 2: PRO DESKTOP NLE EDITOR ==================== -->
+    <section id="viewEditor" class="view-editor hidden">
+      <!-- Editor Top Toolbar -->
+      <header class="editor-topbar">
+        <div class="editor-top-right">
+          <button id="btnBackHome" class="btn btn-icon" title="بازگشت به خانه">→</button>
+          <div class="project-title-box">
+            <input id="editorTitleInput" type="text" class="title-inline-input" aria-label="نام پروژه" />
+            <span id="editorMetaLine" class="editor-meta-line">کادر: اصلی • ۱۰۸۰×۱۹۲۰</span>
+          </div>
+        </div>
+
+        <div class="editor-top-center">
+          <button id="btnUndo" class="btn btn-icon" title="برگشت (Ctrl+Z)" disabled>↶</button>
+          <button id="btnRedo" class="btn btn-icon" title="جلو (Ctrl+Y)" disabled>↷</button>
+          <div class="divider-v"></div>
+          <button id="btnToggleSafeZone" class="btn btn-chip" title="نمایش منطقه امن ریلز و تیک‌تاک">
+            <span>▦</span> منطقه امن
+          </button>
+          <select id="playbackSpeedSelect" class="select-compact" title="سرعت پخش پیش‌نمایش">
+            <option value="0.5">0.5x</option>
+            <option value="0.75">0.75x</option>
+            <option value="1" selected>1x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2x</option>
+          </select>
+          <button id="btnEditorGuide" class="btn btn-chip" title="میانبرهای کیبورد و راهنما">❓ راهنما</button>
+        </div>
+
+        <div class="editor-top-left">
+          <span id="autosaveStatus" class="autosave-badge">ذخیره خودکار ✓</span>
+          <button id="btnOpenExport" class="btn btn-primary">
+            <span>🚀</span> خروجی استودیو (Ctrl+E)
+          </button>
+        </div>
+      </header>
+
+      <!-- Editor Main Workspace: Right Inspector Dock + Center Cinema Stage -->
+      <div class="editor-workspace">
+        <!-- Right Inspector Dock (RTL Primary) -->
+        <aside class="inspector-dock">
+          <nav class="inspector-tabs" role="tablist">
+            <button class="tab-btn active" data-tab="styles">✨ طرح‌ها</button>
+            <button class="tab-btn" data-tab="appearance">🎨 ظاهر و فونت</button>
+            <button class="tab-btn" data-tab="framing">📐 کادر و برش</button>
+            <button class="tab-btn" data-tab="text">📝 متن و زمان</button>
+          </nav>
+
+          <div id="inspectorBody" class="inspector-body">
+            <!-- TAB 1: STYLES -->
+            <div id="tabStyles" class="tab-panel active">
+              <div class="panel-group">
+                <div class="panel-group-header">
+                  <h4>پکیج‌های وایرال یک‌لمسی</h4>
+                </div>
+                <div id="viralPacksGrid" class="packs-grid"></div>
+              </div>
+
+              <div class="panel-group">
+                <div class="panel-group-header">
+                  <h4>۱۸ طرح متحرک زیرنویس</h4>
+                  <button id="btnSaveCustomStyle" class="btn btn-xs btn-gold">★ ذخیره طرح من</button>
+                </div>
+                <div id="presetsGrid" class="presets-grid"></div>
+              </div>
+
+              <div id="customStylesSection" class="panel-group hidden">
+                <div class="panel-group-header">
+                  <h4>طرح‌های اختصاصی شما</h4>
+                </div>
+                <div id="customStylesList" class="custom-styles-list"></div>
+              </div>
+            </div>
+
+            <!-- TAB 2: APPEARANCE & 19 FONTS -->
+            <div id="tabAppearance" class="tab-panel">
+              <details class="accordion" open>
+                <summary>🔤 فونت فارسی (۱۹ فونت + فونت دلخواه)</summary>
+                <div class="accordion-content">
+                  <div class="row-between">
+                    <span class="label-sm">فونت‌های آماده و سفارشی</span>
+                    <button id="btnImportFont" class="btn btn-xs btn-cyan">+ افزودن فونت (.ttf/.otf)</button>
+                  </div>
+                  <div id="customFontsRow" class="chips-wrap hidden"></div>
+                  <div id="fontsGrid" class="fonts-grid"></div>
+
+                  <div class="control-row">
+                    <div class="row-between"><label>اندازه فونت</label><span id="valFontSize" class="val-gold">۳۸</span></div>
+                    <input id="inpFontSize" type="range" min="18" max="76" step="1" />
+                  </div>
+                  <div class="control-row">
+                    <div class="row-between"><label>حداکثر کلمه در هر خط</label><span id="valMaxWords" class="val-gold">۳</span></div>
+                    <input id="inpMaxWords" type="range" min="1" max="10" step="1" />
+                  </div>
+                </div>
+              </details>
+
+              <details class="accordion" open>
+                <summary>🎨 رنگ‌ها، دورخط، سایه و کادر</summary>
+                <div class="accordion-content">
+                  <div class="colors-grid">
+                    <label class="color-field"><span>متن اصلی</span><input id="inpTextColor" type="color" /></label>
+                    <label class="color-field"><span>کلمه فعال</span><input id="inpActiveColor" type="color" /></label>
+                    <label class="color-field"><span>کادر هایلایت</span><input id="inpHighlightColor" type="color" /></label>
+                    <label class="color-field"><span>دورخط</span><input id="inpStrokeColor" type="color" /></label>
+                    <label class="color-field"><span>نور نئون</span><input id="inpNeonColor" type="color" /></label>
+                    <label class="color-field"><span>پس‌زمینه کادر</span><input id="inpBgColor" type="color" /></label>
+                  </div>
+                  <div class="control-row">
+                    <div class="row-between"><label>ضخامت دورخط</label><span id="valStrokeWidth" class="val-gold">۶</span></div>
+                    <input id="inpStrokeWidth" type="range" min="0" max="16" step="0.5" />
+                  </div>
+                  <div class="control-row">
+                    <div class="row-between"><label>شدت سایه / درخشش</label><span id="valShadowRadius" class="val-gold">۱۰</span></div>
+                    <input id="inpShadowRadius" type="range" min="0" max="32" step="1" />
+                  </div>
+                  <div class="control-row">
+                    <div class="row-between"><label>شفافیت کادر پس‌زمینه</label><span id="valBgAlpha" class="val-gold">۰٪</span></div>
+                    <input id="inpBgAlpha" type="range" min="0" max="1" step="0.02" />
+                  </div>
+                  <div class="control-row">
+                    <div class="row-between"><label>گردی گوشه کادر</label><span id="valBgRadius" class="val-gold">۲۲</span></div>
+                    <input id="inpBgRadius" type="range" min="0" max="44" step="1" />
+                  </div>
+                </div>
+              </details>
+
+              <details class="accordion">
+                <summary>🎬 انیمیشن، موقعیت، ایموجی و واترمارک</summary>
+                <div class="accordion-content">
+                  <label class="label-sm">انیمیشن ورود</label>
+                  <div id="animationsRow" class="segmented-wrap"></div>
+
+                  <div class="control-row">
+                    <div class="row-between"><label>موقعیت عمودی (Y)</label><span id="valPosY" class="val-gold">۷۶٪</span></div>
+                    <input id="inpPosY" type="range" min="0.10" max="0.92" step="0.01" />
+                  </div>
+                  <div class="control-row">
+                    <div class="row-between"><label>زاویه چرخش</label><span id="valRotation" class="val-gold">۰°</span></div>
+                    <input id="inpRotation" type="range" min="-25" max="25" step="1" />
+                  </div>
+                  <button id="btnResetSubPos" class="btn btn-surface btn-sm btn-full">بازنشانی موقعیت و زاویه زیرنویس</button>
+
+                  <label class="toggle-row">
+                    <div>
+                      <b>ایموجی هوشمند خودکار</b>
+                      <small>نمایش ایموجی متناسب با کلمات فارسی (💰🔥🎬💡)</small>
+                    </div>
+                    <input id="chkAutoEmoji" type="checkbox" />
+                  </label>
+                  <label class="toggle-row">
+                    <div>
+                      <b>اعداد فارسی در زیرنویس</b>
+                      <small>تبدیل خودکار 123 به ۱۲۳</small>
+                    </div>
+                    <input id="chkPersianDigits" type="checkbox" />
+                  </label>
+
+                  <div class="control-row">
+                    <label class="label-sm">آیدی پیج / واترمارک اختیاری</label>
+                    <input id="inpWatermarkText" type="text" class="text-input" placeholder="مثلاً: @ZirnevisStudio" />
+                  </div>
+                  <div class="control-row">
+                    <label class="label-sm">محل نمایش واترمارک</label>
+                    <select id="selWatermarkPos" class="select-input"></select>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <!-- TAB 3: FRAMING & TRIM -->
+            <div id="tabFraming" class="tab-panel">
+              <details class="accordion" open>
+                <summary>📐 ابعاد و قاب‌بندی (۸ قالب استاندارد)</summary>
+                <div class="accordion-content">
+                  <div id="aspectRatiosGrid" class="ratios-grid"></div>
+                  <div id="frameFitControls" class="control-group hidden">
+                    <label class="label-sm">نحوه جاگیری ویدیو در کادر</label>
+                    <div id="frameFitRow" class="segmented-row"></div>
+                    <div id="blurStrengthBox" class="control-row hidden">
+                      <div class="row-between"><label>شدت تاری پس‌زمینه (Blur)</label><span id="valBlurRadius" class="val-gold">۲۲</span></div>
+                      <input id="inpBlurRadius" type="range" min="8" max="36" step="1" />
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details id="zoomMirrorAccordion" class="accordion" open>
+                <summary>🔍 بزرگ‌نمایی (Zoom) و حالت آینه‌ای سلفی</summary>
+                <div class="accordion-content">
+                  <div class="control-row">
+                    <div class="row-between"><label>بزرگ‌نمایی تصویر ویدیو</label><span id="valVideoZoom" class="val-gold">۱۰۰٪</span></div>
+                    <input id="inpVideoZoom" type="range" min="1.0" max="1.8" step="0.02" />
+                  </div>
+                  <label class="toggle-row">
+                    <div>
+                      <b>قرینه افقی (آینه‌ای)</b>
+                      <small>برگرداندن چپ و راست برای ویدیوهای دوربین سلفی</small>
+                    </div>
+                    <input id="chkMirrorVideo" type="checkbox" />
+                  </label>
+                  <button id="btnResetFraming" class="btn btn-surface btn-sm btn-full">بازنشانی کادر، زوم و حالت آینه‌ای</button>
+                </div>
+              </details>
+
+              <details class="accordion" open>
+                <summary>✂️ برش ابتدا و انتهای ویدیو (Trim)</summary>
+                <div class="accordion-content">
+                  <div class="control-row">
+                    <div class="row-between"><label>شروع برش</label><span id="valTrimStart" class="val-cyan">00:00.0</span></div>
+                    <input id="inpTrimStart" type="range" min="0" max="1000" step="50" />
+                  </div>
+                  <div class="control-row">
+                    <div class="row-between"><label>پایان برش</label><span id="valTrimEnd" class="val-cyan">00:00.0</span></div>
+                    <input id="inpTrimEnd" type="range" min="0" max="1000" step="50" />
+                  </div>
+                  <div class="row-between">
+                    <span id="valTrimDuration" class="label-sm">مدت خروجی: ۰۰:۰۰</span>
+                    <button id="btnResetTrim" class="btn btn-xs btn-surface">بازنشانی برش</button>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <!-- TAB 4: TEXT, SYNC & CUE LIST -->
+            <div id="tabText" class="tab-panel">
+              <div class="text-tools-bar">
+                <button id="btnAddCue" class="btn btn-xs btn-primary">+ خط جدید</button>
+                <button id="btnImportSrtInEditor" class="btn btn-xs btn-cyan">ورود SRT/VTT</button>
+                <button id="btnFindReplaceOpen" class="btn btn-xs btn-surface">جستجو و جایگزینی</button>
+                <button id="btnReprocessFormal" class="btn btn-xs btn-surface" title="تبدیل کل متن بین محاوره‌ای و رسمی">محاوره‌ای/رسمی</button>
+              </div>
+
+              <div class="sync-bar">
+                <span>هماهنگی کل صدا و زیرنویس:</span>
+                <div class="sync-btns">
+                  <button id="btnSyncMinus100" class="btn btn-xs btn-surface">-۰.۱s</button>
+                  <button id="btnSyncMinus50" class="btn btn-xs btn-surface">-۵۰ms</button>
+                  <button id="btnSyncPlus50" class="btn btn-xs btn-surface">+۵۰ms</button>
+                  <button id="btnSyncPlus100" class="btn btn-xs btn-surface">+۰.۱s</button>
+                </div>
+              </div>
+
+              <div id="cueListContainer" class="cue-list"></div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Center Cinema Stage -->
+        <main class="cinema-stage-wrapper">
+          <div id="stageOuter" class="stage-outer">
+            <div id="stageFrame" class="stage-frame">
+              <!-- Live Blur Backdrop for BLUR_BG mode -->
+              <img id="stageBlurImg" class="stage-blur-bg hidden" alt="" />
+
+              <!-- Video / Audio Media Element -->
+              <div id="stageVideoClip" class="stage-video-clip">
+                <video id="previewVideo" playsinline preload="auto"></video>
+              </div>
+
+              <!-- Studio Audio-Only Backdrop -->
+              <div id="audioOnlyStage" class="audio-only-stage hidden">
+                <div class="audio-stage-pill">🎙️ پروژه صوتی • آماده خروجی شفاف Alpha، پرده‌سبز و SRT</div>
+                <canvas id="audioStageWaveCanvas" class="audio-stage-wave"></canvas>
+              </div>
+
+              <!-- 1:1 WYSIWYG Interactive Subtitle Canvas -->
+              <canvas id="subtitleCanvas" class="subtitle-canvas"></canvas>
+
+              <!-- Reels Safe Zone Overlay -->
+              <div id="safeZoneOverlay" class="safe-zone-overlay hidden">
+                <div class="sz-top">نوار بالای ریلز</div>
+                <div class="sz-right">دکمه‌های لایک</div>
+                <div class="sz-bottom">کپشن و آیدی</div>
+                <div class="sz-safe-box">منطقه امن زیرنویس</div>
+              </div>
+
+              <!-- Interactive Hint Chip -->
+              <div id="canvasHintBadge" class="canvas-hint-badge">کلیک روی متن: ویرایش مستقیم • کشیدن: جابه‌جایی • اسکرول موس: اندازه فونت</div>
+
+              <!-- Proxy Transcode Banner if exotic codec -->
+              <div id="proxyBanner" class="proxy-banner hidden">
+                <span>در حال ساخت پیش‌نمایش سازگار برای این فرمت ویدیو...</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Multi-Track Zoomable Timeline -->
+          <section class="timeline-dock" dir="ltr">
+            <div class="transport-bar">
+              <div class="transport-left">
+                <span id="timeCurrent" class="timecode">00:00.0</span>
+                <span class="time-sep">/</span>
+                <span id="timeTotal" class="timecode muted">00:00.0</span>
+              </div>
+
+              <div class="transport-center">
+                <button id="btnSkipBack" class="btn-transport" title="۵ ثانیه عقب (J / ←)">↺ 5s</button>
+                <button id="btnPlayPause" class="btn-play-main" title="پخش / مکث (Space)">▶</button>
+                <button id="btnSkipFwd" class="btn-transport" title="۵ ثانیه جلو (L / →)">5s ↻</button>
+              </div>
+
+              <div class="transport-right">
+                <span class="zoom-label">زوم تایم‌لاین:</span>
+                <button class="btn-zoom active" data-zoom="1">1x</button>
+                <button class="btn-zoom" data-zoom="2">2x</button>
+                <button class="btn-zoom" data-zoom="4">4x</button>
+                <button class="btn-zoom" data-zoom="8">8x</button>
+              </div>
+            </div>
+
+            <div id="timelineScroll" class="timeline-scroll">
+              <div id="timelineTrack" class="timeline-track">
+                <canvas id="timelineCanvas" class="timeline-canvas"></canvas>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </section>
+
+    <!-- ==================== MODAL: PRE-TRANSCRIBE OPTIONS ==================== -->
+    <dialog id="dlgPreTranscribe" class="studio-dialog">
+      <div class="dialog-header">
+        <h3 id="preTranscribeTitle">تنظیمات ساخت زیرنویس آفلاین</h3>
+        <button class="btn-close-dlg" data-close="dlgPreTranscribe">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div id="pickedFileChip" class="picked-file-chip">🎬 file.mp4</div>
+
+        <div class="control-row">
+          <label class="label-sm">مدل هوش مصنوعی فعال</label>
+          <select id="selTranscribeModel" class="select-input"></select>
+        </div>
+
+        <div class="control-row">
+          <label class="label-sm">زبان گفتار داخل فایل</label>
+          <div id="langSegRow" class="segmented-row"></div>
+          <small id="langHelperNote" class="helper-cyan hidden">تبدیل گفتار انگلیسی به زیرنویس انگلیسی (برای ویدیوهای فارسی با کلمات انگلیسی، «فارسی» را انتخاب کنید)</small>
+        </div>
+
+        <div class="control-row">
+          <label class="label-sm">کیفیت تشخیص گفتار</label>
+          <div class="segmented-row">
+            <button type="button" class="seg-opt active" data-acc="FAST">سریع و دقیق (پیشنهادی)</button>
+            <button type="button" class="seg-opt" data-acc="HIGH_ACCURACY">فوق‌دقیق استودیویی (Beam)</button>
+          </div>
+        </div>
+
+        <div id="writingStyleGroup" class="control-row">
+          <label class="label-sm">حالت نوشتار فارسی</label>
+          <div class="segmented-row">
+            <button type="button" class="seg-opt active" data-wstyle="COLLOQUIAL">محاوره‌ای (ریلز و ولاگ)</button>
+            <button type="button" class="seg-opt" data-wstyle="FORMAL">رسمی و کتابی</button>
+          </div>
+        </div>
+
+        <label class="toggle-row">
+          <div><b>حذف خودکار تکیه‌کلام‌ها</b><small>پاکسازی «امم»، «اِاِ» و مکث‌های اضافی</small></div>
+          <input id="chkOptFillers" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <div><b>پاکسازی نویز و موسیقی پس‌زمینه (FFmpeg afftdn)</b><small>فقط برای ویدیوهای پرنویز یا دارای موزیک بلند</small></div>
+          <input id="chkOptDenoiser" type="checkbox" />
+        </label>
+        <label class="toggle-row">
+          <div><b>همگام‌سازی استودیویی کلمات (DTW)</b><small>دقت بالاتر در زمان‌بندی کلمه‌به‌کلمه</small></div>
+          <input id="chkOptDtw" type="checkbox" />
+        </label>
+        <label class="toggle-row">
+          <div><b>ترجمه مستقیم به زیرنویس انگلیسی (ویژه دسکتاپ)</b><small>گفتار فارسی یا هر زبان دیگر را مستقیم به انگلیسی ترجمه می‌کند</small></div>
+          <input id="chkOptTranslateEn" type="checkbox" />
+        </label>
+      </div>
+      <div class="dialog-footer">
+        <button id="btnAttachExistingSrt" class="btn btn-cyan">📄 چسباندن فایل SRT/VTT آماده</button>
+        <button id="btnStartTranscribeConfirm" class="btn btn-primary">✨ شروع ساخت زیرنویس خودکار</button>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: LIVE TRANSCRIPTION PROGRESS ==================== -->
+    <dialog id="dlgTranscribing" class="studio-dialog">
+      <div class="dialog-body center-col">
+        <div class="spinner-ring"></div>
+        <div id="transcribePct" class="big-percent">۰٪</div>
+        <h3 id="transcribeStageTitle">در حال آماده‌سازی موتور آفلاین...</h3>
+        <p id="transcribeDetail" class="muted-text">تحلیل صدای ویدیو روی پردازنده کامپیوتر</p>
+        <div class="progress-bar-wrap"><div id="transcribeBarFill" class="progress-bar-fill"></div></div>
+        <div id="transcribeLiveText" class="live-quote hidden"></div>
+        <div class="row-gap">
+          <span id="transcribeElapsed" class="pill pill-info">زمان: ۰۰:۰۰</span>
+          <button id="btnCancelTranscribe" class="btn btn-danger">لغو پردازش</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: ON-CANVAS QUICK CUE EDITOR ==================== -->
+    <dialog id="dlgCueEdit" class="studio-dialog">
+      <div class="dialog-header">
+        <h3>✎ ویرایش مستقیم زیرنویس</h3>
+        <span id="cueEditTimeBadge" class="pill pill-info">00:00 - 00:02</span>
+      </div>
+      <div class="dialog-body">
+        <div class="control-row">
+          <label class="label-sm">متن کامل این جمله</label>
+          <textarea id="inpCueFullText" rows="2" class="text-input"></textarea>
+        </div>
+
+        <div class="control-row">
+          <label class="label-sm">رنگ یا بزرگ‌نمایی اختصاصی هر کلمه (کلیک روی کلمه):</label>
+          <div id="cueWordsChips" class="chips-wrap"></div>
+          <div id="wordEmphasisBox" class="sub-card hidden">
+            <div class="row-between">
+              <span id="wordEmphasisTitle" class="val-gold">کلمه انتخاب‌شده</span>
+              <label class="inline-check"><input id="chkWordBig" type="checkbox" /> بزرگ‌تر (۱.۲۵x)</label>
+            </div>
+            <div id="wordColorSwatches" class="swatches-row"></div>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <label class="label-sm">خط دوم دوزبانه (اختیاری - مثلاً ترجمه انگلیسی)</label>
+          <input id="inpCueSecondary" type="text" class="text-input" placeholder="مثال: Today I'll show you an awesome trick" />
+        </div>
+
+        <div class="control-row">
+          <label class="label-sm">موقعیت اختصاصی فقط برای این جمله</label>
+          <div id="cueCustomPosRow" class="segmented-row">
+            <button type="button" class="seg-opt" data-cy="default">پیش‌فرض کل</button>
+            <button type="button" class="seg-opt" data-cy="0.20">بالا</button>
+            <button type="button" class="seg-opt" data-cy="0.50">وسط</button>
+            <button type="button" class="seg-opt" data-cy="0.80">پایین</button>
+          </div>
+        </div>
+
+        <div class="cue-timing-grid">
+          <div class="timing-box">
+            <span>شروع: <b id="cueStartLabel">00:00.0</b></span>
+            <div class="row-gap-sm">
+              <button type="button" id="btnCueStartMinus" class="btn btn-xs btn-surface">-۰.۱s</button>
+              <button type="button" id="btnCueStartPlus" class="btn btn-xs btn-surface">+۰.۱s</button>
+            </div>
+          </div>
+          <div class="timing-box">
+            <span>پایان: <b id="cueEndLabel">00:02.0</b></span>
+            <div class="row-gap-sm">
+              <button type="button" id="btnCueEndMinus" class="btn btn-xs btn-surface">-۰.۱s</button>
+              <button type="button" id="btnCueEndPlus" class="btn btn-xs btn-surface">+۰.۱s</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <div class="row-gap-sm">
+          <button id="btnCueSplit" class="btn btn-xs btn-surface">✂️ تقسیم</button>
+          <button id="btnCueMerge" class="btn btn-xs btn-surface">🔗 ادغام با بعدی</button>
+          <button id="btnCueDelete" class="btn btn-xs btn-danger">🗑️ حذف</button>
+        </div>
+        <div class="row-gap-sm">
+          <button class="btn btn-surface" data-close="dlgCueEdit">انصراف</button>
+          <button id="btnCueSave" class="btn btn-primary">ذخیره تغییرات</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: PRO STUDIO EXPORT ==================== -->
+    <dialog id="dlgExport" class="studio-dialog studio-dialog-lg">
+      <div class="dialog-header">
+        <h3>🚀 خروجی استودیویی (ویدیو، شفاف Alpha و زیرنویس)</h3>
+        <button class="btn-close-dlg" data-close="dlgExport">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div id="exportSetupView">
+          <div class="control-row">
+            <label class="label-sm">حالت خروجی ویدیو</label>
+            <div id="exportModeCards" class="export-modes-grid"></div>
+          </div>
+
+          <div class="export-options-row">
+            <div class="control-row">
+              <label class="label-sm">رزولوشن خروجی</label>
+              <select id="selExportQuality" class="select-input"></select>
+            </div>
+            <div class="control-row">
+              <label class="label-sm">نرخ فریم (FPS)</label>
+              <select id="selExportFps" class="select-input">
+                <option value="ORIGINAL">اصلی ویدیو</option>
+                <option value="30">۳۰ فریم (استاندارد)</option>
+                <option value="60">۶۰ فریم (فوق‌روان)</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label class="label-sm">کیفیت فشرده‌سازی</label>
+              <select id="selExportBitrate" class="select-input">
+                <option value="HIGH">بالا (استودیویی)</option>
+                <option value="BALANCED" selected>متعادل (پیشنهادی)</option>
+                <option value="SMALL">حجم کم (سریع)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="export-summary-bar">
+            <span id="exportDimPreview">ابعاد خروجی: ۱۰۸۰ × ۱۹۲۰</span>
+            <span id="exportEncoderPreview" class="val-cyan">انکودر: ...</span>
+          </div>
+
+          <button id="btnStartVideoExport" class="btn btn-primary btn-lg btn-full">
+            🎬 شروع رندر و ذخیره ویدیو
+          </button>
+
+          <div class="divider-h"></div>
+
+          <label class="label-sm">خروجی سریع فایل‌های زیرنویس و متن (بدون نیاز به رندر ویدیو):</label>
+          <div class="sub-export-row">
+            <button class="btn btn-surface" data-subfmt="srt">📄 SRT استاندارد</button>
+            <button class="btn btn-surface" data-subfmt="vtt">🌐 WebVTT (.vtt)</button>
+            <button class="btn btn-cyan" data-subfmt="ass">🎨 ASS استایل‌دار</button>
+            <button class="btn btn-surface" data-subfmt="json">{ } JSON کلمه‌به‌کلمه</button>
+            <button class="btn btn-surface" data-subfmt="txt">📝 متن کامل (.txt)</button>
+            <button id="btnCopyTranscript" class="btn btn-gold">📋 کپی متن</button>
+          </div>
+        </div>
+
+        <div id="exportProgressView" class="center-col hidden">
+          <div class="spinner-ring"></div>
+          <div id="exportPctLabel" class="big-percent">۰٪</div>
+          <h3 id="exportStatusTitle">در حال رندر فریم‌های زیرنویس...</h3>
+          <p id="exportStatusDetail" class="muted-text"></p>
+          <div class="progress-bar-wrap"><div id="exportBarFill" class="progress-bar-fill"></div></div>
+          <button id="btnCancelVideoExport" class="btn btn-danger">لغو رندر</button>
+        </div>
+
+        <div id="exportSuccessView" class="center-col hidden">
+          <div class="success-icon">✅</div>
+          <h3>خروجی با موفقیت آماده شد!</h3>
+          <p id="exportSuccessMeta" class="muted-text"></p>
+          <div class="row-gap">
+            <button id="btnOpenExportedFile" class="btn btn-primary">▶ پخش فایل خروجی</button>
+            <button id="btnShowExportedFolder" class="btn btn-cyan">📂 نمایش در پوشه ویندوز</button>
+            <button id="btnNewExport" class="btn btn-surface">خروجی جدید</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: OFFLINE MODELS MANAGER ==================== -->
+    <dialog id="dlgModels" class="studio-dialog studio-dialog-lg">
+      <div class="dialog-header">
+        <h3>🧠 مدیریت مدل‌های هوش مصنوعی آفلاین</h3>
+        <button class="btn-close-dlg" data-close="dlgModels">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p class="muted-text">دیتای هوش مصنوعی تنها یک‌بار دانلود یا انتخاب می‌شود؛ پس از آن برنامه برای همیشه ۱۰۰٪ آفلاین و رایگان روی کامپیوتر شما کار می‌کند.</p>
+        <div id="modelsListContainer" class="models-list"></div>
+        <div class="row-between" style="margin-top: 10px;">
+          <button id="btnImportLocalModel" class="btn btn-gold">📂 انتخاب فایل مدل از کامپیوتر (.bin / .obb)</button>
+          <button id="btnOpenModelsFolder" class="btn btn-surface btn-sm">باز کردن پوشه مدل‌ها</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: BATCH QUEUE ==================== -->
+    <dialog id="dlgBatch" class="studio-dialog studio-dialog-lg">
+      <div class="dialog-header">
+        <h3>📚 صف پردازش دسته‌ای (چند ویدیو و صدا هم‌زمان)</h3>
+        <button class="btn-close-dlg" data-close="dlgBatch">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div class="row-between">
+          <div class="row-gap-sm">
+            <button id="btnBatchAddFiles" class="btn btn-cyan btn-sm">+ افزودن فایل‌ها</button>
+            <button id="btnBatchClearDone" class="btn btn-surface btn-sm">پاک کردن تکمیل‌شده‌ها</button>
+          </div>
+          <div class="row-gap-sm">
+            <label class="inline-check"><input id="chkBatchSrt" type="checkbox" checked /> ذخیره خودکار SRT</label>
+            <label class="inline-check"><input id="chkBatchVtt" type="checkbox" /> VTT</label>
+            <label class="inline-check"><input id="chkBatchTxt" type="checkbox" /> TXT</label>
+          </div>
+        </div>
+
+        <div id="batchItemsList" class="batch-list"></div>
+      </div>
+      <div class="dialog-footer">
+        <button id="btnBatchCancel" class="btn btn-danger hidden">توقف صف</button>
+        <button id="btnBatchStart" class="btn btn-primary">🚀 شروع پردازش صف</button>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: CUSTOM PAGE VOCABULARY ==================== -->
+    <dialog id="dlgVocab" class="studio-dialog">
+      <div class="dialog-header">
+        <h3>📖 واژه‌نامه اختصاصی پیج و برند شما</h3>
+        <button class="btn-close-dlg" data-close="dlgVocab">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p class="muted-text">اسم برند، آیدی پیج یا کلمات تخصصی خود را اضافه کنید تا هوش مصنوعی دقیق‌تر تشخیص دهد.</p>
+        <div class="row-gap-sm">
+          <input id="inpVocabTerm" type="text" class="text-input" placeholder="مثلاً: کپ‌کات، پریمیر، نام برند..." />
+          <button id="btnAddVocabTerm" class="btn btn-primary btn-sm">افزودن</button>
+        </div>
+        <div id="vocabTermsChips" class="chips-wrap"></div>
+
+        <div class="divider-h"></div>
+        <label class="label-sm">اصلاح خودکار دائمی (غلط ← درست)</label>
+        <div class="row-gap-sm">
+          <input id="inpVocabWrong" type="text" class="text-input" placeholder="کلمه غلط" />
+          <input id="inpVocabCorrect" type="text" class="text-input" placeholder="کلمه درست" />
+          <button id="btnAddVocabRule" class="btn btn-cyan btn-sm">ثبت</button>
+        </div>
+        <div id="vocabRulesList" class="vocab-rules-list"></div>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: FIND & REPLACE ==================== -->
+    <dialog id="dlgFindReplace" class="studio-dialog studio-dialog-sm">
+      <div class="dialog-header">
+        <h3>🔎 جستجو و جایگزینی در کل زیرنویس</h3>
+        <button class="btn-close-dlg" data-close="dlgFindReplace">✕</button>
+      </div>
+      <div class="dialog-body">
+        <input id="inpFindText" type="text" class="text-input" placeholder="عبارت مورد جستجو..." />
+        <input id="inpReplaceText" type="text" class="text-input" placeholder="جایگزین شود با..." />
+      </div>
+      <div class="dialog-footer">
+        <button class="btn btn-surface" data-close="dlgFindReplace">انصراف</button>
+        <button id="btnApplyFindReplace" class="btn btn-primary">جایگزینی در همه خطوط</button>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: HELP GUIDE & KEYBOARD SHORTCUTS ==================== -->
+    <dialog id="dlgGuide" class="studio-dialog studio-dialog-lg">
+      <div class="dialog-header">
+        <h3>📘 راهنمای کامل و میانبرهای کیبورد</h3>
+        <button class="btn-close-dlg" data-close="dlgGuide">✕</button>
+      </div>
+      <div class="dialog-body guide-content">
+        <div class="guide-card">
+          <h4>⌨️ میانبرهای حرفه‌ای کیبورد در ویرایشگر</h4>
+          <div class="shortcuts-grid">
+            <div><kbd>Space</kbd> پخش / مکث ویدیو</div>
+            <div><kbd>←</kbd> / <kbd>→</kbd> ۵ ثانیه عقب / جلو</div>
+            <div><kbd>J</kbd> / <kbd>K</kbd> / <kbd>L</kbd> عقب / مکث / جلو</div>
+            <div><kbd>Ctrl</kbd>+<kbd>Z</kbd> برگشت (Undo)</div>
+            <div><kbd>Ctrl</kbd>+<kbd>Y</kbd> جلو (Redo)</div>
+            <div><kbd>Ctrl</kbd>+<kbd>S</kbd> ذخیره سریع پروژه</div>
+            <div><kbd>Ctrl</kbd>+<kbd>E</kbd> باز کردن پنجره خروجی</div>
+            <div><kbd>Scroll</kbd> روی زیرنویس: تغییر اندازه فونت</div>
+          </div>
+        </div>
+        <div class="guide-card">
+          <h4>🎞️ استفاده از ویدیوی شفاف (Alpha Channel) در پریمیر، افتر افکت و CapCut</h4>
+          <p>در پنجره <b>خروجی استودیو</b> گزینه <b>«شفاف Alpha (MOV ProRes 4444)»</b> یا <b>«شفاف سبک (WebM VP9)»</b> را انتخاب کنید. فایل خروجی بدون نیاز به هیچ افکت پرده‌سبزی (Chroma Key) و با شفافیت کامل سایه و درخشش نئونی مستقیماً روی تایم‌لاین ویدیوی شما می‌نشیند!</p>
+        </div>
+        <div class="guide-card">
+          <h4>🎯 ویرایش مستقیم روی ویدیو (مثال: «امروز یه ترفند خفن»)</h4>
+          <p>کافی است روی متن زیرنویس روی صفحه نمایش <b>کلیک کنید</b> تا کادر ویرایش فوری باز شود (تغییر متن، رنگ اختصاصی هر کلمه، افزودن خط دوم دوزبانه یا تنظیم زمان). با <b>کشیدن با موس</b> موقعیت زیرنویس را تغییر دهید (در مرکز تصویر به‌صورت آهنربایی قفل می‌شود) و با <b>چرخ موس</b> سایز آن را تنظیم کنید.</p>
+        </div>
+        <div class="guide-card">
+          <h4>🔒 حریم خصوصی و عملکرد ۱۰۰٪ آفلاین</h4>
+          <p>تمام مراحل تبدیل صدا به متن و رندر ویدیو به‌صورت کامل روی کامپیوتر شما انجام می‌شود و هیچ ویدیو یا فایلی به سرورهای اینترنتی ارسال نمی‌گردد.</p>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ==================== MODAL: CLEAN TEXT INPUT & CONFIRM DIALOGS (NO window.prompt IN ELECTRON!) ==================== -->
+    <dialog id="dlgPrompt" class="studio-dialog studio-dialog-sm">
+      <div class="dialog-header">
+        <h3 id="dlgPromptTitle">ورود متن</h3>
+        <button class="btn-close-dlg" id="btnPromptCancelX">✕</button>
+      </div>
+      <div class="dialog-body">
+        <input id="inpPromptValue" type="text" class="text-input" />
+      </div>
+      <div class="dialog-footer">
+        <button id="btnPromptCancel" class="btn btn-surface">انصراف</button>
+        <button id="btnPromptOk" class="btn btn-primary">تأیید</button>
+      </div>
+    </dialog>
+
+    <dialog id="dlgConfirm" class="studio-dialog studio-dialog-sm">
+      <div class="dialog-header">
+        <h3 id="dlgConfirmTitle">تأیید عملیات</h3>
+        <button class="btn-close-dlg" id="btnConfirmNoX">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p id="dlgConfirmMessage" style="margin:0;line-height:1.7;"></p>
+      </div>
+      <div class="dialog-footer">
+        <button id="btnConfirmNo" class="btn btn-surface">انصراف</button>
+        <button id="btnConfirmYes" class="btn btn-danger">تأیید و حذف</button>
+      </div>
+    </dialog>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="subtitleRenderer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

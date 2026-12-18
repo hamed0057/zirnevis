@@ -1,0 +1,87 @@
+{
+  "name": "zirnevis-studio-windows",
+  "productName": "Zirnevis Studio",
+  "version": "1.0.0",
+  "description": "زیرنویس خودکار استودیو — ساخت ۱۰۰٪ آفلاین و رایگان زیرنویس متحرک فارسی و انگلیسی برای ویدیو، ریلز، یوتیوب و صدا",
+  "author": "Hamed (Zirnevis Studio)",
+  "license": "MIT",
+  "homepage": "https://github.com/hamed0057/zirnevis",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hamed0057/zirnevis.git"
+  },
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "dist:win": "electron-builder --win nsis zip --x64",
+    "dist:dir": "electron-builder --win dir --x64"
+  },
+  "devDependencies": {
+    "electron": "33.3.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "ir.zirnevis.studio",
+    "productName": "Zirnevis Studio",
+    "copyright": "Copyright © 2026 Zirnevis Studio",
+    "asar": true,
+    "compression": "normal",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/bin",
+        "to": "bin",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "resources/fonts",
+        "to": "fonts",
+        "filter": ["*.ttf", "*.otf"]
+      },
+      {
+        "from": "resources/models",
+        "to": "models",
+        "filter": ["*.bin"]
+      },
+      {
+        "from": "resources/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "artifactName": "Zirnevis-Studio-Portable-${version}-win64.${ext}",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "زیرنویس خودکار استودیو",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Zirnevis-Studio-Setup-${version}-win64.${ext}"
+    }
+  }
+}
