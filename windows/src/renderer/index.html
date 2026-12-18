@@ -24,12 +24,9 @@
       <header class="home-topbar">
         <div class="brand-block">
           <img src="zirnevis-media://asset/icon.png" alt="زیرنویس خودکار" class="brand-logo" />
-          <div>
-            <div class="brand-title-row">
-              <h1>زیرنویس خودکار استودیو</h1>
-              <span class="badge-desktop">نسخه ویندوز Pro</span>
-            </div>
-            <p class="brand-subtitle">۱۰۰٪ رایگان و آفلاین • هوش مصنوعی بومی روی کامپیوتر شما</p>
+          <div class="brand-title-row">
+            <h1>زیرنویس خودکار</h1>
+            <span class="badge-desktop">استودیو</span>
           </div>
         </div>
 
@@ -52,35 +49,31 @@
       </header>
 
       <main class="home-main">
-        <!-- Hero Creation & Drop Zone -->
-        <div class="home-hero-grid">
-          <div class="hero-card">
-            <div class="hero-badge">✨ نسخه قدرتمند ویندوز — سریع‌تر، دقیق‌تر، با خروجی شفاف Alpha و 4K</div>
-            <h2>ویدیو یا ویس خود را انتخاب کنید یا همینجا بکشید و رها کنید</h2>
-            <p>تبدیل آفلاین گفتار فارسی و انگلیسی به زیرنویس متحرک با ۱۸ طرح وایرال، ۱۹ فونت فارسی، ۸ کادر استاندارد، خروجی Alpha برای پریمیر و صف دسته‌ای</p>
-            <div class="hero-cta-row">
-              <button id="btnPickVideo" class="btn btn-primary btn-lg">
-                <span>🎬</span> انتخاب ویدیو (MP4 / MOV / MKV)
-              </button>
-              <button id="btnPickAudio" class="btn btn-cyan btn-lg">
-                <span>🎙️</span> صدا به زیرنویس (M4A / MP3 / WAV)
-              </button>
-              <button id="btnPickBatch" class="btn btn-glass btn-lg">
-                <span>⚡</span> انتخاب چند فایل (صف دسته‌ای)
-              </button>
+        <!-- Minimalist CapCut-Style Studio Launcher Strip -->
+        <div class="launcher-strip">
+          <button id="btnPickVideo" class="launcher-tile launcher-tile-primary">
+            <span class="launcher-icon-circle">+</span>
+            <div class="launcher-text">
+              <strong>پروژه جدید ویدیو</strong>
+              <span>انتخاب ویدیو یا کشیدن و رها کردن فایل اینجا</span>
             </div>
-          </div>
+          </button>
 
-          <div class="hero-features-card">
-            <h3>قابلیت‌های ویژه نسخه ویندوز</h3>
-            <ul class="pro-feature-list">
-              <li><span>🎞️</span> <b>ویدیوی شفاف واقعی (Alpha MOV / WebM)</b> برای پریمیر، افتر افکت و داوینچی</li>
-              <li><span>🚀</span> <b>موتور چند‌هسته‌ای OpenBLAS + شتاب‌دهنده گرافیکی</b> (تا ۱۰ برابر سریع‌تر)</li>
-              <li><span>📚</span> <b>صف پردازش دسته‌ای (Batch Queue)</b> برای ساخت خودکار زیرنویس ده‌ها فایل</li>
-              <li><span>💎</span> <b>خروجی 4K 60fps + فایل استایل‌دار ASS / SRT / VTT / JSON</b></li>
-              <li><span>🎯</span> <b>تایم‌لاین حرفه‌ای با زوم ۸ برابر</b> و میانبرهای کیبورد (Space, Ctrl+Z, Ctrl+E)</li>
-            </ul>
-          </div>
+          <button id="btnPickAudio" class="launcher-tile launcher-tile-cyan">
+            <span class="launcher-icon-box">🎙️</span>
+            <div class="launcher-text">
+              <strong>صدا به زیرنویس</strong>
+              <span>M4A • MP3 • WAV • OGG</span>
+            </div>
+          </button>
+
+          <button id="btnPickBatch" class="launcher-tile launcher-tile-gold">
+            <span class="launcher-icon-box">⚡</span>
+            <div class="launcher-text">
+              <strong>پردازش دسته‌ای</strong>
+              <span>چند ویدیو یا ویس هم‌زمان</span>
+            </div>
+          </button>
         </div>
 
         <!-- Projects Grid -->
@@ -377,7 +370,7 @@
               </div>
 
               <!-- Interactive Hint Chip -->
-              <div id="canvasHintBadge" class="canvas-hint-badge">کلیک روی متن: ویرایش مستقیم • کشیدن: جابه‌جایی • اسکرول موس: اندازه فونت</div>
+              <div id="canvasHintBadge" class="canvas-hint-badge">کلیک: ویرایش • کشیدن: جابه‌جایی • اسکرول: سایز</div>
 
               <!-- Proxy Transcode Banner if exotic codec -->
               <div id="proxyBanner" class="proxy-banner hidden">
