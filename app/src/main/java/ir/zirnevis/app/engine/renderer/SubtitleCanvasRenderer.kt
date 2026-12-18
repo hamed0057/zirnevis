@@ -101,7 +101,8 @@ class SubtitleCanvasRenderer(
         timeMs: Long,
         cues: List<SubtitleCue>,
         config: StyleConfig,
-        previewFallbackCue: SubtitleCue? = null
+        previewFallbackCue: SubtitleCue? = null,
+        externalAlphaHandled: Boolean = false
     ): RenderedSubtitleHit? {
         if (canvasWidth <= 1f || canvasHeight <= 1f) return null
 
@@ -175,7 +176,17 @@ class SubtitleCanvasRenderer(
 
         val activeWordIdx = findActiveWordIndex(activeCue.words, effectiveTimeMs)
 
-        canvas.save()
+        // Composite stroke + fill + shadow at full 100% opacity inside a saveLayerAlpha group
+        // so the dark outline NEVER bleeds through translucent white text during fade-in/fade-out!
+        // When Media3 OverlaySettings.setAlphaScale handles fade in hardware (externalAlphaHandled),
+        // we draw at full 1.0 opacity directly to eliminate double-premultiplied dark grey halos!
+        val fadeAlpha = 1f
+        val saveCount = if (!externalAlphaHandled && anim.alpha < 0.995f) {
+            val layerAlpha = (anim.alpha * 255f).toInt().coerceIn(0, 255)
+            canvas.saveLayerAlpha(0f, 0f, canvasWidth, canvasHeight, layerAlpha)
+        } else {
+            canvas.save()
+        }
         canvas.translate(0f, anim.translateY)
         if (abs(config.rotationDegrees) > 0.25f) {
             canvas.rotate(config.rotationDegrees.coerceIn(-30f, 30f), layout.bounds.centerX(), layout.bounds.centerY())
@@ -196,21 +207,21 @@ class SubtitleCanvasRenderer(
                 layout.bounds.bottom + padV
             )
             val baseColor = config.backgroundColorArgb.toInt()
-            val finalAlpha = (Color.alpha(baseColor) * effectiveBgAlpha * anim.alpha).toInt().coerceIn(0, 255)
+            val finalAlpha = (Color.alpha(baseColor) * effectiveBgAlpha * fadeAlpha).toInt().coerceIn(0, 255)
             bgPaint.color = Color.argb(finalAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
             val radius = config.backgroundCornerRadiusPx * unitScale
             canvas.drawRoundRect(bgRect, radius, radius, bgPaint)
 
             // Frosted Glass subtle luminous hairline border
             if (config.preset == SubtitleStylePreset.GLASS_PILL) {
-                bgBorderPaint.color = applyAlpha(0x55FFFFFF, anim.alpha)
+                bgBorderPaint.color = applyAlpha(0x55FFFFFF, fadeAlpha)
                 bgBorderPaint.strokeWidth = 1.6f * unitScale
                 canvas.drawRoundRect(bgRect, radius, radius, bgBorderPaint)
             }
 
             // News / Podcast Bar right-side RTL vertical accent ribbon
             if (config.preset == SubtitleStylePreset.NEWS_BAR) {
-                pillPaint.color = applyAlpha(config.activeWordColorArgb.toInt(), anim.alpha)
+                pillPaint.color = applyAlpha(config.activeWordColorArgb.toInt(), fadeAlpha)
                 val barW = 6f * unitScale
                 val ribbon = RectF(
                     bgRect.right - barW - 4f * unitScale,
@@ -225,52 +236,52 @@ class SubtitleCanvasRenderer(
         // 2. Render style-specific typography & animation
         when (config.preset) {
             SubtitleStylePreset.HIGHLIGHT -> {
-                drawHighlightPill(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
-                drawStandardWords(canvas, layout, activeWordIdx, config, unitScale, anim.alpha, highlightActive = true)
+                drawHighlightPill(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
+                drawStandardWords(canvas, layout, activeWordIdx, config, unitScale, fadeAlpha, highlightActive = true)
             }
             SubtitleStylePreset.UNDERLINE -> {
-                drawUnderlineSweep(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
-                drawStandardWords(canvas, layout, activeWordIdx, config, unitScale, anim.alpha, highlightActive = false)
+                drawUnderlineSweep(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
+                drawStandardWords(canvas, layout, activeWordIdx, config, unitScale, fadeAlpha, highlightActive = false)
             }
             SubtitleStylePreset.TYPEWRITER -> {
-                drawTypewriterWords(canvas, layout, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawTypewriterWords(canvas, layout, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.NEON -> {
-                drawNeonWords(canvas, layout, activeWordIdx, config, unitScale, anim.alpha)
+                drawNeonWords(canvas, layout, activeWordIdx, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.POPUP -> {
-                drawPopUpWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawPopUpWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.KARAOKE -> {
-                drawKaraokeWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawKaraokeWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.INSTAGRAM -> {
-                drawInstagramWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawInstagramWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.HORMOZI -> {
-                drawHormoziViralWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawHormoziViralWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.COMIC_3D -> {
-                drawComic3dWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawComic3dWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.GRADIENT_FIRE -> {
-                drawGradientFireWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawGradientFireWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.GLITCH_RGB -> {
-                drawGlitchRgbWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawGlitchRgbWords(canvas, layout, activeWordIdx, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.SINGLE_WORD -> {
-                drawSingleWordStyle(canvas, layout, effectiveTimeMs, config, unitScale, anim.alpha)
+                drawSingleWordStyle(canvas, layout, effectiveTimeMs, config, unitScale, fadeAlpha)
             }
             SubtitleStylePreset.GLASS_PILL,
             SubtitleStylePreset.FULL_BOX -> {
-                drawStandardWords(canvas, layout, activeWordIdx, config, unitScale, anim.alpha, highlightActive = true)
+                drawStandardWords(canvas, layout, activeWordIdx, config, unitScale, fadeAlpha, highlightActive = true)
             }
             SubtitleStylePreset.CLASSIC,
             SubtitleStylePreset.CINEMATIC,
             SubtitleStylePreset.NEWS_BAR,
             SubtitleStylePreset.MINIMAL -> {
-                drawStandardWords(canvas, layout, activeWordIdx, config, unitScale, anim.alpha, highlightActive = false)
+                drawStandardWords(canvas, layout, activeWordIdx, config, unitScale, fadeAlpha, highlightActive = false)
             }
         }
 
@@ -284,7 +295,7 @@ class SubtitleCanvasRenderer(
                 val pop = 1f + 0.22f * springPulse(elapsed, 240f)
                 emojiPaint.textSize = (textSizePx * 1.15f).coerceAtLeast(22f)
                 emojiPaint.textAlign = Paint.Align.CENTER
-                emojiPaint.alpha = (255 * anim.alpha).toInt().coerceIn(0, 255)
+                emojiPaint.alpha = (255 * fadeAlpha).toInt().coerceIn(0, 255)
                 val emojiX = layout.bounds.centerX()
                 val emojiY = (layout.bounds.top - 16f * unitScale).coerceAtLeast(emojiPaint.textSize)
                 canvas.save()
@@ -308,13 +319,13 @@ class SubtitleCanvasRenderer(
             secondaryFillPaint.typeface = typeface
             secondaryFillPaint.textSize = secSize
             secondaryFillPaint.textAlign = Paint.Align.CENTER
-            secondaryFillPaint.color = applyAlpha(0xF2F8FAFC.toInt(), anim.alpha)
+            secondaryFillPaint.color = applyAlpha(0xF2F8FAFC.toInt(), fadeAlpha)
 
             secondaryStrokePaint.typeface = typeface
             secondaryStrokePaint.textSize = secSize
             secondaryStrokePaint.textAlign = Paint.Align.CENTER
             secondaryStrokePaint.strokeWidth = 3.5f * unitScale
-            secondaryStrokePaint.color = applyAlpha(0xE6000000.toInt(), anim.alpha)
+            secondaryStrokePaint.color = applyAlpha(0xE6000000.toInt(), fadeAlpha)
 
             val secY = layout.bounds.bottom + secSize * 1.25f + 8f * unitScale
             canvas.drawText(secondary, layout.bounds.centerX(), secY, secondaryStrokePaint)
@@ -322,7 +333,7 @@ class SubtitleCanvasRenderer(
             hitBounds.bottom = max(hitBounds.bottom, secY + secSize * 0.25f)
         }
 
-        canvas.restore()
+        canvas.restoreToCount(saveCount)
         hitBounds.offset(0f, anim.translateY)
         return RenderedSubtitleHit(cue = activeCue, bounds = hitBounds)
     }
@@ -1065,28 +1076,28 @@ class SubtitleCanvasRenderer(
         unitScale: Float
     ): AnimTransform {
         if (animation == EntryExitAnimation.NONE) return AnimTransform(1f, 1f, 0f)
-        val enterDur = 150f
-        val exitDur = 100f
+        val enterDur = 115f
+        val exitDur = 75f
         val sinceStart = (timeMs - cueStartMs).coerceAtLeast(0L).toFloat()
         val untilEnd = (cueEndMs - timeMs).coerceAtLeast(0L).toFloat()
 
         val enterT = (sinceStart / enterDur).coerceIn(0f, 1f)
-        val exitT = if (cueEndMs - cueStartMs > 260L) (untilEnd / exitDur).coerceIn(0f, 1f) else 1f
+        val exitT = if (cueEndMs - cueStartMs > 240L) (untilEnd / exitDur).coerceIn(0f, 1f) else 1f
         val alpha = min(enterT, exitT)
 
         return when (animation) {
             EntryExitAnimation.NONE -> AnimTransform(1f, 1f, 0f)
             EntryExitAnimation.FADE -> AnimTransform(alpha = alpha, scale = 1f, translateY = 0f)
             EntryExitAnimation.POP_SPRING -> {
-                val scale = if (enterT < 1f) 0.70f + 0.30f * easeOutBack(enterT) else 0.92f + 0.08f * exitT
+                val scale = if (enterT < 1f) 0.72f + 0.28f * easeOutBack(enterT) else 0.94f + 0.06f * exitT
                 AnimTransform(alpha = alpha, scale = scale, translateY = 0f)
             }
             EntryExitAnimation.SLIDE_UP -> {
-                val dy = (1f - easeOutCubic(enterT)) * 22f * unitScale
+                val dy = (1f - easeOutCubic(enterT)) * 20f * unitScale
                 AnimTransform(alpha = alpha, scale = 1f, translateY = dy)
             }
             EntryExitAnimation.ZOOM -> {
-                val scale = if (enterT < 1f) 0.65f + 0.35f * easeOutBack(enterT) else 0.90f + 0.10f * exitT
+                val scale = if (enterT < 1f) 0.68f + 0.32f * easeOutBack(enterT) else 0.92f + 0.08f * exitT
                 AnimTransform(alpha = alpha, scale = scale, translateY = 0f)
             }
         }
@@ -1177,6 +1188,27 @@ class SubtitleCanvasRenderer(
     }
 
     companion object {
+        /**
+         * Returns the exact entry/exit animation alpha [0..1] for [timeMs] so Media3's
+         * OverlaySettings.setAlphaScale can fade subtitles cleanly in GPU hardware without
+         * double-premultiplied dark grey halos!
+         */
+        fun computeAnimationAlpha(
+            timeMs: Long,
+            cues: List<SubtitleCue>,
+            config: StyleConfig
+        ): Float {
+            val cue = findActiveCue(cues, timeMs) ?: return 0f
+            if (config.animation == EntryExitAnimation.NONE) return 1f
+            val enterDur = 115f
+            val exitDur = 75f
+            val sinceStart = (timeMs - cue.startMs).coerceAtLeast(0L).toFloat()
+            val untilEnd = (cue.endMs - timeMs).coerceAtLeast(0L).toFloat()
+            val enterT = (sinceStart / enterDur).coerceIn(0f, 1f)
+            val exitT = if (cue.endMs - cue.startMs > 240L) (untilEnd / exitDur).coerceIn(0f, 1f) else 1f
+            return min(enterT, exitT)
+        }
+
         /**
          * Overlap-safe active cue lookup: returns the latest cue containing [timeMs] so manual
          * timing adjustments or overlapping cues never silently disappear during playback or export.

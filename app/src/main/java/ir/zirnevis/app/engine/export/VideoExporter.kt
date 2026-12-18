@@ -210,6 +210,7 @@ class VideoExporter(
                         hdrMode = Composition.HDR_MODE_EXPERIMENTAL_FORCE_INTERPRET_HDR_AS_SDR,
                         forceScalePresentation = true,
                         preferSoftwareVideoDecoder = true,
+                        enableVfrGapFill = false,
                         outFile = outFile,
                         onProgress = onProgress
                     )
@@ -261,6 +262,7 @@ class VideoExporter(
         hdrMode: Int,
         forceScalePresentation: Boolean,
         preferSoftwareVideoDecoder: Boolean = false,
+        enableVfrGapFill: Boolean = true,
         outFile: File,
         onProgress: (Float) -> Unit
     ) {
@@ -291,12 +293,19 @@ class VideoExporter(
             FrameFitMode.FIT, FrameFitMode.BLUR_BG -> Presentation.LAYOUT_SCALE_TO_FIT
         }
 
+        val startMs = if (project.isTrimmed()) project.trimStartMs.coerceAtLeast(0L) else 0L
+        val endMs = if (project.isTrimmed()) project.effectiveTrimEndMs() else project.durationMs
+        val exportDurationUs = (endMs - startMs).coerceAtLeast(500L) * 1_000L
+
         val videoEffects = mutableListOf<Effect>()
         if (exportMode == ExportMode.BURNED_VIDEO) {
             videoEffects.addAll(buildZoomAndMirrorEffects(project))
         }
         if (needsPresentation) {
             videoEffects.add(Presentation.createForWidthAndHeight(targetW, targetH, layoutMode))
+        }
+        if (enableVfrGapFill) {
+            videoEffects.add(VfrGapFillerEffect(targetFps = 30f, expectedDurationUs = exportDurationUs))
         }
         videoEffects.add(OverlayEffect(listOf(overlay)))
 
@@ -383,6 +392,10 @@ class VideoExporter(
             }
         }
 
+        val startMs = if (project.isTrimmed()) project.trimStartMs.coerceAtLeast(0L) else 0L
+        val endMs = if (project.isTrimmed()) project.effectiveTrimEndMs() else project.durationMs
+        val exportDurationUs = (endMs - startMs).coerceAtLeast(500L) * 1_000L
+
         val composition = Composition.Builder(
             listOf(
                 EditedMediaItemSequence.Builder(fgItem).build(),
@@ -391,7 +404,15 @@ class VideoExporter(
         )
             .setVideoCompositorSettings(compositorSettings)
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(subtitleOverlay)))))
+            .setEffects(
+                Effects(
+                    emptyList(),
+                    listOf(
+                        VfrGapFillerEffect(targetFps = 30f, expectedDurationUs = exportDurationUs),
+                        OverlayEffect(listOf(subtitleOverlay))
+                    )
+                )
+            )
             .build()
 
         executeTransformer(

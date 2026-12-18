@@ -205,6 +205,22 @@
     ctx.restore();
   }
 
+  let fadeScratchCanvas = null;
+  let fadeScratchCtx = null;
+
+  function getFadeScratchCtx(w, h) {
+    if (!fadeScratchCanvas) {
+      fadeScratchCanvas = document.createElement('canvas');
+      fadeScratchCtx = fadeScratchCanvas.getContext('2d');
+    }
+    if (fadeScratchCanvas.width !== w || fadeScratchCanvas.height !== h) {
+      fadeScratchCanvas.width = w;
+      fadeScratchCanvas.height = h;
+    }
+    fadeScratchCtx.clearRect(0, 0, w, h);
+    return fadeScratchCtx;
+  }
+
   /**
    * Draws a single subtitle frame onto `ctx` (dimensions `w` x `h`).
    * Returns `{ cue, bounds: { left, top, right, bottom } }` when a cue is rendered (for interactive click/drag), or `null`.
@@ -251,34 +267,43 @@
     } else {
       const anim = style.animation || 'NONE';
       if (anim === 'FADE') {
-        if (elapsed < 160) animAlpha = elapsed / 160;
-        else if (remaining < 130) animAlpha = remaining / 130;
+        if (elapsed < 120) animAlpha = elapsed / 120;
+        else if (remaining < 90) animAlpha = remaining / 90;
       } else if (anim === 'POP_SPRING') {
-        if (elapsed < 180) {
-          const t = elapsed / 180;
+        if (elapsed < 150) {
+          const t = elapsed / 150;
           animScale = t < 0.65 ? 0.72 + (t / 0.65) * 0.36 : 1.08 - ((t - 0.65) / 0.35) * 0.08;
-          animAlpha = Math.min(1, t * 2);
+          animAlpha = Math.min(1, t * 2.2);
         }
       } else if (anim === 'SLIDE_UP') {
-        if (elapsed < 190) {
-          const t = 1 - Math.pow(1 - elapsed / 190, 3);
+        if (elapsed < 160) {
+          const t = 1 - Math.pow(1 - elapsed / 160, 3);
           animOffsetY = (1 - t) * fontSizePx * 0.65;
           animAlpha = t;
         }
       } else if (anim === 'ZOOM') {
-        if (elapsed < 180) {
-          const t = 1 - Math.pow(1 - elapsed / 180, 2);
+        if (elapsed < 150) {
+          const t = 1 - Math.pow(1 - elapsed / 150, 2);
           animScale = 0.65 + t * 0.35;
           animAlpha = t;
         }
       }
     }
 
+    const clampedAlpha = Math.max(0, Math.min(1, animAlpha));
+    if (clampedAlpha <= 0.01) return null;
+
     const posX = (cue.customPositionX != null ? cue.customPositionX : (style.positionX ?? 0.5)) * w;
     const posY = (cue.customPositionY != null ? cue.customPositionY : (style.positionY ?? 0.76)) * h + animOffsetY;
 
+    // Composite into an offscreen scratch canvas when fading so stroke never bleeds through translucent fill
+    const useOffscreenFade = clampedAlpha < 0.995 && typeof document !== 'undefined';
+    const targetCtx = ctx;
+    const drawCtx = useOffscreenFade ? getFadeScratchCtx(w, h) : ctx;
+    ctx = drawCtx;
+
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, animAlpha));
+    ctx.globalAlpha = 1;
     ctx.translate(posX, posY);
     if (Math.abs(style.rotationDegrees || 0) > 0.1) {
       ctx.rotate(((style.rotationDegrees || 0) * Math.PI) / 180);
@@ -513,6 +538,13 @@
     }
 
     ctx.restore();
+
+    if (useOffscreenFade) {
+      targetCtx.save();
+      targetCtx.globalAlpha = clampedAlpha;
+      targetCtx.drawImage(fadeScratchCanvas, 0, 0);
+      targetCtx.restore();
+    }
 
     return {
       cue,
