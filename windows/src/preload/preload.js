@@ -44,6 +44,15 @@ contextBridge.exposeInMainWorld('zirnevisApi', {
   cancelModelDownload: () => ipcRenderer.invoke('models:cancelDownload'),
   onModelDownloadProgress: (cb) => onEvent('models:downloadProgress', cb),
 
+  // NVIDIA CUDA GPU Turbo for Whisper
+  getGpuStatus: (forceRefresh = false) => ipcRenderer.invoke('gpu:status', forceRefresh),
+  setGpuEnabled: (enabled, deviceIndex) => ipcRenderer.invoke('gpu:setEnabled', { enabled, deviceIndex }),
+  installGpuTurbo: (variantId) => ipcRenderer.invoke('gpu:install', variantId),
+  cancelGpuInstall: () => ipcRenderer.invoke('gpu:cancelInstall'),
+  importGpuZip: () => ipcRenderer.invoke('gpu:importZip'),
+  uninstallGpuTurbo: () => ipcRenderer.invoke('gpu:uninstall'),
+  onGpuDownloadProgress: (cb) => onEvent('gpu:downloadProgress', cb),
+
   // Projects, Styles, Fonts, Vocabulary
   listProjects: () => ipcRenderer.invoke('projects:list'),
   getProject: (id) => ipcRenderer.invoke('projects:get', id),

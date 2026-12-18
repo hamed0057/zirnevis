@@ -15,6 +15,7 @@ const { getAppPaths } = require('../src/main/paths');
 const { FfmpegTools } = require('../src/main/ffmpegTools');
 const { StudioStore } = require('../src/main/store');
 const { ModelManager } = require('../src/main/modelManager');
+const { GpuTurboManager, CUDA_ENGINE_VARIANTS, ESSENTIAL_CUDA_ENTRY_RE } = require('../src/main/gpuTurboManager');
 const { WhisperEngine } = require('../src/main/whisperEngine');
 
 // Minimal valid RGBA PNG generator (zero external dependencies) for streaming FFmpeg export test
@@ -399,6 +400,71 @@ test('REAL Electron Desktop App Smoke Test: Bootstrap, 18 Presets, 19 Persian Fo
   assert.equal(parsed.presetsCount, 18);
   assert.equal(parsed.fontsCount, 19);
   assert.equal(parsed.ratiosCount, 8);
+  assert.equal(parsed.allThreeInOneRow, true, `Home launcher buttons must be aligned on 1 row: ${JSON.stringify(parsed)}`);
+  assert.equal(parsed.hasGpuTurboBtn, true, 'GPU Turbo button/modal missing');
+  assert.equal(parsed.hintCompact, true, 'Editor 9:16 hint text should be compact');
   assert.ok(parsed.loadedFonts >= 19, `Expected >=19 loaded Persian fonts, got ${parsed.loadedFonts}`);
   assert.equal(parsed.errors.length, 0, `Renderer console errors: ${JSON.stringify(parsed.errors)}`);
+});
+
+test('NVIDIA CUDA GPU Turbo Manager: Hardware Probe, Essential Allowlist & Automatic CUDA-to-CPU Fallback', async () => {
+  const appPaths = getAppPaths(null);
+  const store = new StudioStore(appPaths);
+  const ffmpeg = new FfmpegTools(appPaths);
+  const modelMgr = new ModelManager(appPaths, store);
+  const gpuMgr = new GpuTurboManager(appPaths, ffmpeg, store);
+
+  // 1. Official CUDA variants catalog sanity
+  assert.equal(CUDA_ENGINE_VARIANTS.length, 2);
+  assert.ok(CUDA_ENGINE_VARIANTS.some((v) => v.id === 'cuda124' && v.downloadUrls[0].includes('ggml-org/whisper.cpp')));
+  assert.ok(CUDA_ENGINE_VARIANTS.some((v) => v.id === 'cuda118' && v.downloadUrls[0].includes('ggml-org/whisper.cpp')));
+
+  // 2. Selective ZIP entry allowlist accepts CUDA runtime + Whisper, skips test/unused binaries
+  for (const okName of ['whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cuda.dll', 'ggml-cpu-alderlake.dll', 'cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll', 'nvrtc64_120_0.dll']) {
+    assert.ok(ESSENTIAL_CUDA_ENTRY_RE.test(okName), `Expected allowlist to accept ${okName}`);
+  }
+  for (const skipName of ['test-vad.exe', 'wchess.exe', 'llama.dll', 'SDL2.dll', 'parakeet-cli.exe']) {
+    assert.equal(ESSENTIAL_CUDA_ENTRY_RE.test(skipName), false, `Expected allowlist to skip ${skipName}`);
+  }
+
+  // 3. Hardware status + runtime fallback cleanly returns CPU OpenBLAS when CUDA not installed
+  const status = await gpuMgr.getStatus(true);
+  assert.equal(typeof status.hasNvidia, 'boolean');
+  assert.equal(status.installed, false);
+  const rt = await gpuMgr.resolveWhisperRuntime({ useWhisperGpu: true });
+  assert.equal(rt.useGpu, false);
+  assert.equal(rt.exePath, appPaths.whisperCliPath);
+
+  // 4. REAL Bulletproof CUDA->CPU Auto-Fallback inside WhisperEngine!
+  const fakeFailingGpuMgr = {
+    resolveWhisperRuntime: async () => ({
+      useGpu: true,
+      exePath: path.join(os.tmpdir(), 'nonexistent_cuda_whisper_cli.exe'),
+      binDir: os.tmpdir(),
+      deviceIndex: 0,
+      gpuName: 'Mock NVIDIA RTX',
+      engineLabel: 'NVIDIA CUDA (Mock NVIDIA RTX)'
+    })
+  };
+  const engine = new WhisperEngine(appPaths, ffmpeg, modelMgr, store, fakeFailingGpuMgr);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zirnevis_gpu_fb_'));
+  try {
+    const sampleAudio = path.join(tmpDir, 'fallback_test.m4a');
+    await ffmpeg._runProcess(appPaths.ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'sine=frequency=320:duration=1.0',
+      '-c:a', 'aac', sampleAudio
+    ]);
+    const progressEvents = [];
+    const proj = await engine.transcribeFile(
+      sampleAudio,
+      { ...constants.defaultTranscriptionOptions(), speechLanguage: 'PERSIAN', useWhisperGpu: true },
+      (p) => progressEvents.push(p)
+    );
+    assert.ok(proj && proj.id, 'Expected automatic CPU fallback to produce a valid project');
+    assert.ok(progressEvents.some((p) => String(p.engineLabel || '').includes('پشتیبان خودکار')), 'Expected engineLabel to indicate automatic CPU fallback');
+    store.deleteProject(proj.id);
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  }
 });

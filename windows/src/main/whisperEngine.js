@@ -31,11 +31,12 @@ const {
  * - Runs 10ms RMS Vocal-Energy word boundary alignment + Custom Page Vocabulary + Persian NLP!
  */
 class WhisperEngine {
-  constructor(appPaths, ffmpegTools, modelManager, store) {
+  constructor(appPaths, ffmpegTools, modelManager, store, gpuTurboManager = null) {
     this.paths = appPaths;
     this.ffmpeg = ffmpegTools;
     this.modelManager = modelManager;
     this.store = store;
+    this.gpuTurbo = gpuTurboManager;
     this.activeAbort = null;
     this.activeChild = null;
   }
@@ -58,6 +59,8 @@ class WhisperEngine {
     const signal = controller.signal;
 
     let maxProgress = 0;
+    let activeEngineLabel = 'CPU OpenBLAS';
+    let activeEngineIsGpu = false;
     const emit = (stage, rawProgress, detailText, liveText = '') => {
       const clamped = Math.max(0, Math.min(1, rawProgress));
       maxProgress = Math.max(maxProgress, clamped);
@@ -65,7 +68,9 @@ class WhisperEngine {
         stage,
         overallProgress: maxProgress,
         detailText,
-        liveRecognizedText: liveText
+        liveRecognizedText: liveText,
+        engineLabel: activeEngineLabel,
+        isGpu: activeEngineIsGpu
       });
     };
 
@@ -110,6 +115,19 @@ class WhisperEngine {
         ? Math.min(logicalCores, settings.cpuThreads)
         : Math.max(2, Math.min(12, logicalCores));
 
+      let runtime = this.gpuTurbo
+        ? await this.gpuTurbo.resolveWhisperRuntime(options)
+        : {
+            useGpu: false,
+            exePath: this.paths.whisperCliPath,
+            binDir: this.paths.binDir,
+            deviceIndex: 0,
+            gpuName: null,
+            engineLabel: 'CPU OpenBLAS'
+          };
+      activeEngineLabel = runtime.engineLabel;
+      activeEngineIsGpu = Boolean(runtime.useGpu);
+
       const totalSamples = chunks.reduce((acc, c) => acc + (c.endSample - c.startSample), 0) || 1;
       let processedSamples = 0;
       const allAlignedWords = [];
@@ -118,9 +136,13 @@ class WhisperEngine {
       emit(
         'RUNNING_WHISPER',
         0.18,
-        chunks.length > 1
-          ? `شروع تحلیل ${chunks.length} بخش با ${threads} هسته CPU (موتور OpenBLAS)...`
-          : `تحلیل گفتار آفلاین با ${threads} هسته سریع (OpenBLAS)...`
+        runtime.useGpu
+          ? (chunks.length > 1
+              ? `شروع تحلیل توربو ${chunks.length} بخش با کارت گرافیک ${runtime.gpuName || 'NVIDIA CUDA'}...`
+              : `تحلیل گفتار توربو با کارت گرافیک ${runtime.gpuName || 'NVIDIA CUDA'}...`)
+          : (chunks.length > 1
+              ? `شروع تحلیل ${chunks.length} بخش با ${threads} هسته CPU (موتور OpenBLAS)...`
+              : `تحلیل گفتار آفلاین با ${threads} هسته سریع (OpenBLAS)...`)
       );
 
       for (let i = 0; i < chunks.length; i++) {
@@ -136,9 +158,20 @@ class WhisperEngine {
         const outBase = path.join(tempRunDir, `chunk_${i}_out`);
         this.ffmpeg.writeFloat32SliceToWav(samples16k, chunk.startSample, chunk.endSample, wavPath);
 
-        emit('RUNNING_WHISPER', chunkBase, `${chunkPrefix}در حال تشخیص گفتار و زمان‌بندی کلمات...`, livePreviewText);
+        emit(
+          'RUNNING_WHISPER',
+          chunkBase,
+          runtime.useGpu
+            ? `${chunkPrefix}تشخیص گفتار توربو با NVIDIA CUDA...`
+            : `${chunkPrefix}در حال تشخیص گفتار و زمان‌بندی کلمات...`,
+          livePreviewText
+        );
 
-        const segs = await this._runWhisperChunk({
+        const runChunkWithRuntime = (rt) => this._runWhisperChunk({
+          exePath: rt.exePath,
+          binDir: rt.binDir,
+          useGpu: rt.useGpu,
+          deviceIndex: rt.deviceIndex,
           modelPath: activeModel.filePath,
           dtwPreset: activeModel.dtwPreset,
           wavPath,
@@ -169,6 +202,29 @@ class WhisperEngine {
             }
           }
         });
+
+        let segs;
+        try {
+          segs = await runChunkWithRuntime(runtime);
+        } catch (chunkErr) {
+          if (runtime.useGpu && !signal.aborted && chunkErr.name !== 'AbortError') {
+            // Bulletproof automatic fallback to bundled CPU OpenBLAS if CUDA encounters VRAM/driver error
+            runtime = {
+              useGpu: false,
+              exePath: this.paths.whisperCliPath,
+              binDir: this.paths.binDir,
+              deviceIndex: 0,
+              gpuName: null,
+              engineLabel: 'CPU OpenBLAS (پشتیبان خودکار)'
+            };
+            activeEngineLabel = runtime.engineLabel;
+            activeEngineIsGpu = false;
+            emit('RUNNING_WHISPER', chunkBase, `${chunkPrefix}ادامه خودکار با موتور CPU OpenBLAS...`, livePreviewText);
+            segs = await runChunkWithRuntime(runtime);
+          } else {
+            throw chunkErr;
+          }
+        }
 
         const chunkWords = alignWhisperJsonSegments(segs, chunk.offsetMs);
         allAlignedWords.push(...chunkWords);
@@ -262,6 +318,10 @@ class WhisperEngine {
   }
 
   _runWhisperChunk({
+    exePath,
+    binDir,
+    useGpu = false,
+    deviceIndex = 0,
     modelPath,
     dtwPreset,
     wavPath,
@@ -296,6 +356,12 @@ class WhisperEngine {
         '-of', outBase
       ];
 
+      if (useGpu) {
+        args.push('-dev', String(deviceIndex || 0));
+      } else {
+        args.push('-ng');
+      }
+
       if (translateToEnglish) {
         args.push('-tr');
       }
@@ -316,8 +382,10 @@ class WhisperEngine {
         args.push('--prompt', initialPrompt);
       }
 
-      const proc = spawn(this.paths.whisperCliPath, args, {
-        cwd: this.paths.binDir,
+      const targetExe = exePath || this.paths.whisperCliPath;
+      const targetCwd = binDir || this.paths.binDir;
+      const proc = spawn(targetExe, args, {
+        cwd: targetCwd,
         windowsHide: true
       });
       this.activeChild = proc;

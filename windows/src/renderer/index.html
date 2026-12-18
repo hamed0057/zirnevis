@@ -31,7 +31,7 @@
         </div>
 
         <div class="topbar-actions">
-          <span id="hwEncoderBadge" class="pill pill-info" title="انکودر سخت‌افزاری شناسایی‌شده روی سیستم">⚡ بررسی سخت‌افزار...</span>
+          <button id="btnGpuTurbo" class="pill pill-info pill-clickable" title="مدیریت شتاب‌دهنده کارت گرافیک NVIDIA برای رندر و تشخیص گفتار">⚡ بررسی سخت‌افزار...</button>
           <button id="btnOpenBatch" class="btn btn-surface" title="پردازش دسته‌ای چند ویدیو پشت سر هم">
             <span>📚</span> صف دسته‌ای <span id="batchCountPill" class="mini-counter hidden">0</span>
           </button>
@@ -465,6 +465,16 @@
           <div><b>ترجمه مستقیم به زیرنویس انگلیسی (ویژه دسکتاپ)</b><small>گفتار فارسی یا هر زبان دیگر را مستقیم به انگلیسی ترجمه می‌کند</small></div>
           <input id="chkOptTranslateEn" type="checkbox" />
         </label>
+
+        <label id="preTranscribeGpuToggleRow" class="toggle-row gpu-toggle-highlight hidden">
+          <div><b>🚀 شتاب‌دهنده کارت گرافیک NVIDIA CUDA</b><small id="preTranscribeGpuSubLabel">تشخیص گفتار فوق‌سریع روی کارت گرافیک (پشتیبان خودکار CPU)</small></div>
+          <input id="chkOptUseGpu" type="checkbox" checked />
+        </label>
+
+        <div id="preTranscribeGpuBanner" class="gpu-inline-banner hidden">
+          <span>⚡ کارت گرافیک NVIDIA شناسایی شد — برای ۵ تا ۱۵ برابر سرعت بیشتر:</span>
+          <button type="button" id="btnOpenGpuFromTranscribe" class="btn btn-xs btn-gold">فعال‌سازی توربو CUDA</button>
+        </div>
       </div>
       <div class="dialog-footer">
         <button id="btnAttachExistingSrt" class="btn btn-cyan">📄 چسباندن فایل SRT/VTT آماده</button>
@@ -482,6 +492,7 @@
         <div class="progress-bar-wrap"><div id="transcribeBarFill" class="progress-bar-fill"></div></div>
         <div id="transcribeLiveText" class="live-quote hidden"></div>
         <div class="row-gap">
+          <span id="transcribeEnginePill" class="pill pill-info">⚙️ CPU OpenBLAS</span>
           <span id="transcribeElapsed" class="pill pill-info">زمان: ۰۰:۰۰</span>
           <button id="btnCancelTranscribe" class="btn btn-danger">لغو پردازش</button>
         </div>
@@ -637,6 +648,47 @@
       </div>
     </dialog>
 
+    <!-- ==================== MODAL: NVIDIA CUDA GPU TURBO ==================== -->
+    <dialog id="dlgGpuTurbo" class="studio-dialog studio-dialog-lg">
+      <div class="dialog-header">
+        <h3>🚀 توربوی کارت گرافیک (NVIDIA CUDA برای Whisper)</h3>
+        <button class="btn-close-dlg" data-close="dlgGpuTurbo">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div id="gpuHardwareSummary" class="gpu-summary-card"></div>
+
+        <div id="gpuActiveControlCard" class="sub-card hidden">
+          <label class="toggle-row" style="padding:2px 0;">
+            <div>
+              <b>استفاده از کارت گرافیک NVIDIA برای تشخیص گفتار (Whisper CUDA)</b>
+              <small id="gpuInstalledMeta">موتور رسمی CUDA نصب و آماده است — ۵ تا ۱۵ برابر سریع‌تر از CPU</small>
+            </div>
+            <input id="chkGpuTurboEnabled" type="checkbox" checked />
+          </label>
+          <div id="gpuDeviceRow" class="control-row hidden" style="margin-top:8px;">
+            <label class="label-sm">انتخاب کارت گرافیک (سیستم چندگرافیکه)</label>
+            <select id="selGpuDevice" class="select-input"></select>
+          </div>
+          <div class="row-between" style="margin-top:10px;">
+            <button type="button" id="btnOpenGpuFolder" class="btn btn-xs btn-surface">📂 باز کردن پوشه موتور CUDA</button>
+            <button type="button" id="btnUninstallGpuTurbo" class="btn btn-xs btn-danger">🗑️ حذف موتور CUDA و آزادسازی فضا</button>
+          </div>
+        </div>
+
+        <div id="gpuVariantsSection">
+          <p id="gpuVariantsNote" class="muted-text" style="margin:0 0 8px;">
+            انکودر سخت‌افزاری خروجی ویدیو (<b>NVENC</b>) به‌صورت پیش‌فرض فعال است. با نصب بسته رسمی زیر، خودِ موتور تشخیص گفتار <b>Whisper</b> نیز مستقیماً روی کارت گرافیک NVIDIA اجرا می‌شود (بدون نیاز به نصب جداگانه CUDA Toolkit؛ در صورت بروز هر خطای حافظه گرافیکی، برنامه به‌طور خودکار با CPU ادامه می‌دهد).
+          </p>
+          <div id="gpuVariantsContainer" class="models-list"></div>
+        </div>
+
+        <div class="row-between" style="margin-top: 8px;">
+          <button type="button" id="btnImportLocalGpuZip" class="btn btn-gold btn-sm">📂 نصب از فایل ZIP رسمی روی کامپیوتر</button>
+          <button type="button" id="btnRefreshGpuHw" class="btn btn-surface btn-sm">🔄 بررسی مجدد سخت‌افزار</button>
+        </div>
+      </div>
+    </dialog>
+
     <!-- ==================== MODAL: OFFLINE MODELS MANAGER ==================== -->
     <dialog id="dlgModels" class="studio-dialog studio-dialog-lg">
       <div class="dialog-header">
@@ -748,6 +800,10 @@
         <div class="guide-card">
           <h4>🎯 ویرایش مستقیم روی ویدیو (مثال: «امروز یه ترفند خفن»)</h4>
           <p>کافی است روی متن زیرنویس روی صفحه نمایش <b>کلیک کنید</b> تا کادر ویرایش فوری باز شود (تغییر متن، رنگ اختصاصی هر کلمه، افزودن خط دوم دوزبانه یا تنظیم زمان). با <b>کشیدن با موس</b> موقعیت زیرنویس را تغییر دهید (در مرکز تصویر به‌صورت آهنربایی قفل می‌شود) و با <b>چرخ موس</b> سایز آن را تنظیم کنید.</p>
+        </div>
+        <div class="guide-card">
+          <h4>🚀 توربوی کارت گرافیک NVIDIA CUDA (۵ تا ۱۵ برابر سریع‌تر)</h4>
+          <p>اگر کارت گرافیک <b>NVIDIA</b> دارید، از دکمه بالای صفحه خانه وارد بخش <b>توربوی کارت گرافیک</b> شوید و با یک کلیک بسته رسمی <b>Whisper CUDA</b> متناسب با درایور خود را نصب کنید. علاوه بر رندر سریع ویدیو با <b>NVENC</b>، ساخت زیرنویس نیز چند برابر سریع‌تر می‌شود و در صورت کمبود حافظه گرافیکی، برنامه به‌صورت خودکار و بدون خطا با CPU ادامه می‌دهد.</p>
         </div>
         <div class="guide-card">
           <h4>🔒 حریم خصوصی و عملکرد ۱۰۰٪ آفلاین</h4>

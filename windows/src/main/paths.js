@@ -33,6 +33,8 @@ function getAppPaths(electronApp) {
   const iconPath = path.join(resourceRoot, 'icon.png');
 
   const userModelsDir = path.join(dataDir, 'models');
+  const userEnginesDir = path.join(dataDir, 'engines');
+  const cudaEngineDir = path.join(userEnginesDir, 'cuda');
   const userFontsDir = path.join(dataDir, 'custom_fonts');
   const projectsDir = path.join(dataDir, 'projects');
   const cacheDir = path.join(dataDir, 'cache');
@@ -40,7 +42,7 @@ function getAppPaths(electronApp) {
     ? path.join(electronApp.getPath('videos'), 'Zirnevis Studio')
     : path.join(os.homedir(), 'Videos', 'Zirnevis Studio');
 
-  for (const dir of [dataDir, userModelsDir, userFontsDir, projectsDir, cacheDir]) {
+  for (const dir of [dataDir, userModelsDir, userEnginesDir, userFontsDir, projectsDir, cacheDir]) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -58,6 +60,8 @@ function getAppPaths(electronApp) {
     bundledModelsDir,
     iconPath,
     userModelsDir,
+    userEnginesDir,
+    cudaEngineDir,
     userFontsDir,
     projectsDir,
     cacheDir,

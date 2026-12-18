@@ -188,6 +188,8 @@ class StudioStore {
       preferredModelId: 'persian_large_v3_turbo_q5_0',
       exportDirectory: this.paths.defaultExportsDir,
       useHardwareEncoding: true,
+      useWhisperGpu: true,
+      whisperGpuDeviceIndex: 0,
       cpuThreads: 0, // 0 = auto optimal threads
       seenWelcomeTip: false,
       ...this._readJsonSafe(this.settingsFile, {})
