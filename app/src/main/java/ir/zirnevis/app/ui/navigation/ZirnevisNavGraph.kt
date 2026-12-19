@@ -36,10 +36,13 @@ import ir.zirnevis.app.ui.help.HelpGuideScreen
 import ir.zirnevis.app.ui.home.HomeScreen
 import ir.zirnevis.app.ui.models.ModelManagerScreen
 import ir.zirnevis.app.ui.transcribe.TranscribeScreen
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private object Routes {
     const val HOME = "home"
@@ -82,9 +85,10 @@ fun ZirnevisNavGraph(
             pendingCoverImageUri = null
             pendingPickedAudioUri = stableAudio
         } else {
+            val stableVideo = app.audioExtractor.ensureStableVideoUri(shared.uri, hasPersistableGrant = false)
             pendingPickedAudioUri = null
             pendingCoverImageUri = null
-            pendingPickedVideoUri = shared.uri
+            pendingPickedVideoUri = stableVideo
         }
         navController.navigate(Routes.HOME) {
             popUpTo(Routes.HOME) { inclusive = true }
@@ -118,9 +122,10 @@ fun ZirnevisNavGraph(
         scope.launch {
             when (app.audioExtractor.inspectPickedMedia(uri)) {
                 PickedMediaKind.VIDEO -> {
+                    val stableVideoUri = app.audioExtractor.ensureStableVideoUri(uri, persistableGranted)
                     pendingPickedAudioUri = null
                     pendingCoverImageUri = null
-                    pendingPickedVideoUri = uri
+                    pendingPickedVideoUri = stableVideoUri
                 }
                 PickedMediaKind.AUDIO_ONLY -> {
                     val stableAudioUri = app.audioExtractor.ensureStableAudioUri(uri, persistableGranted)
@@ -304,7 +309,27 @@ fun ZirnevisNavGraph(
                     scope.launch { app.projectRepository.duplicateProject(projectId) }
                 },
                 onDeleteProject = { projectId ->
-                    scope.launch { app.projectRepository.deleteProject(projectId) }
+                    scope.launch {
+                        val deleting = app.projectRepository.getProject(projectId)
+                        app.projectRepository.deleteProject(projectId)
+                        // Clean up orphaned private imported media/audio/audiogram file if no other project uses it
+                        val uriStr = deleting?.videoUri
+                        if (uriStr != null && uriStr.startsWith("file://")) {
+                            val stillUsed = projectsStateFlow.value.any { it.id != projectId && it.videoUri == uriStr }
+                            if (!stillUsed) {
+                                withContext(Dispatchers.IO) {
+                                    try {
+                                        val file = Uri.parse(uriStr).path?.let { File(it) }
+                                        val privRoot = app.filesDir.canonicalPath
+                                        if (file != null && file.exists() && file.canonicalPath.startsWith(privRoot)) {
+                                            file.delete()
+                                        }
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             )
         }

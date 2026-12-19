@@ -195,110 +195,116 @@ class ModelManager(private val context: Context) {
             return@withContext Result.success(resolved)
         }
 
-        var connection: HttpURLConnection? = null
-        try {
-            var existingBytes = if (partFile.exists()) partFile.length() else 0L
-            if (existingBytes > spec.expectedSizeBytes) {
-                partFile.delete()
-                existingBytes = 0L
-            }
-
-            _downloadState.value = ModelDownloadState.Downloading(
-                specId = spec.id,
-                downloadedBytes = existingBytes,
-                totalBytes = spec.expectedSizeBytes,
-                speedBytesPerSec = 0L
-            )
-
-            connection = openFollowingRedirects(spec.downloadUrl, existingBytes)
-            val responseCode = connection.responseCode
-            val supportsResume = responseCode == HttpURLConnection.HTTP_PARTIAL
-
-            if (responseCode != HttpURLConnection.HTTP_OK && !supportsResume) {
-                throw IllegalStateException("خطای سرور هنگام دانلود مدل (کد $responseCode)")
-            }
-
-            if (!supportsResume && existingBytes > 0L) {
-                partFile.delete()
-                existingBytes = 0L
-            }
-
-            val contentLength = connection.contentLengthLong
-            val totalBytes = when {
-                contentLength > 0L && supportsResume -> existingBytes + contentLength
-                contentLength > 0L -> contentLength
-                else -> spec.expectedSizeBytes
-            }
-
-            val buffer = ByteArray(128 * 1024)
-            var downloaded = existingBytes
-            var lastTickTime = System.currentTimeMillis()
-            var bytesSinceTick = 0L
-
-            connection.inputStream.use { input ->
-                FileOutputStream(partFile, supportsResume).use { output ->
-                    while (true) {
-                        if (!coroutineContext.isActive) {
-                            throw CancellationException("دانلود توسط کاربر متوقف شد")
-                        }
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        bytesSinceTick += read
-
-                        val now = System.currentTimeMillis()
-                        val elapsed = now - lastTickTime
-                        if (elapsed >= 350L) {
-                            val speed = (bytesSinceTick * 1000L) / elapsed.coerceAtLeast(1L)
-                            _downloadState.value = ModelDownloadState.Downloading(
-                                specId = spec.id,
-                                downloadedBytes = downloaded,
-                                totalBytes = totalBytes,
-                                speedBytesPerSec = speed
-                            )
-                            lastTickTime = now
-                            bytesSinceTick = 0L
-                        }
-                    }
-                    output.flush()
-                }
-            }
-
-            _downloadState.value = ModelDownloadState.Verifying(spec.id)
-            if (!isValidGgmlFile(partFile)) {
-                partFile.delete()
-                throw IllegalStateException("فایل دانلودشده ساختار معتبر GGML ندارد.")
-            }
-
-            spec.sha256?.let { expectedHash ->
-                val actualHash = sha256(partFile)
-                if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+        var lastError: Exception? = null
+        for (candidateUrl in spec.allDownloadUrls) {
+            var connection: HttpURLConnection? = null
+            try {
+                var existingBytes = if (partFile.exists()) partFile.length() else 0L
+                if (existingBytes > spec.expectedSizeBytes) {
                     partFile.delete()
-                    throw IllegalStateException("سلامت فایل مدل تأیید نشد. لطفاً دوباره دانلود کنید.")
+                    existingBytes = 0L
                 }
-            }
 
-            if (finalFile.exists()) finalFile.delete()
-            if (!partFile.renameTo(finalFile)) {
-                partFile.copyTo(finalFile, overwrite = true)
-                partFile.delete()
-            }
+                _downloadState.value = ModelDownloadState.Downloading(
+                    specId = spec.id,
+                    downloadedBytes = existingBytes,
+                    totalBytes = spec.expectedSizeBytes,
+                    speedBytesPerSec = 0L
+                )
 
-            val resolved = ResolvedModel(spec, finalFile, ModelLocationSource.INTERNAL_STORAGE)
-            _activeModel.value = resolved
-            _downloadState.value = ModelDownloadState.Idle
-            Result.success(resolved)
-        } catch (ce: CancellationException) {
-            _downloadState.value = ModelDownloadState.Idle
-            throw ce
-        } catch (e: Exception) {
-            val msg = e.localizedMessage ?: "خطا در دانلود مدل آفلاین"
-            _downloadState.value = ModelDownloadState.Error(msg)
-            Result.failure(e)
-        } finally {
-            connection?.disconnect()
+                connection = openFollowingRedirects(candidateUrl, existingBytes)
+                val responseCode = connection.responseCode
+                val supportsResume = responseCode == HttpURLConnection.HTTP_PARTIAL
+
+                if (responseCode != HttpURLConnection.HTTP_OK && !supportsResume) {
+                    throw IllegalStateException("خطای سرور هنگام دانلود مدل (کد $responseCode)")
+                }
+
+                if (!supportsResume && existingBytes > 0L) {
+                    partFile.delete()
+                    existingBytes = 0L
+                }
+
+                val contentLength = connection.contentLengthLong
+                val totalBytes = when {
+                    contentLength > 0L && supportsResume -> existingBytes + contentLength
+                    contentLength > 0L -> contentLength
+                    else -> spec.expectedSizeBytes
+                }
+
+                val buffer = ByteArray(128 * 1024)
+                var downloaded = existingBytes
+                var lastTickTime = System.currentTimeMillis()
+                var bytesSinceTick = 0L
+
+                connection.inputStream.use { input ->
+                    FileOutputStream(partFile, supportsResume).use { output ->
+                        while (true) {
+                            if (!coroutineContext.isActive) {
+                                throw CancellationException("دانلود توسط کاربر متوقف شد")
+                            }
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            bytesSinceTick += read
+
+                            val now = System.currentTimeMillis()
+                            val elapsed = now - lastTickTime
+                            if (elapsed >= 350L) {
+                                val speed = (bytesSinceTick * 1000L) / elapsed.coerceAtLeast(1L)
+                                _downloadState.value = ModelDownloadState.Downloading(
+                                    specId = spec.id,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = totalBytes,
+                                    speedBytesPerSec = speed
+                                )
+                                lastTickTime = now
+                                bytesSinceTick = 0L
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                _downloadState.value = ModelDownloadState.Verifying(spec.id)
+                if (!isValidGgmlFile(partFile)) {
+                    partFile.delete()
+                    throw IllegalStateException("فایل دانلودشده ساختار معتبر GGML ندارد.")
+                }
+
+                spec.sha256?.let { expectedHash ->
+                    val actualHash = sha256(partFile)
+                    if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+                        partFile.delete()
+                        throw IllegalStateException("سلامت فایل مدل تأیید نشد. لطفاً دوباره دانلود کنید.")
+                    }
+                }
+
+                if (finalFile.exists()) finalFile.delete()
+                if (!partFile.renameTo(finalFile)) {
+                    partFile.copyTo(finalFile, overwrite = true)
+                    partFile.delete()
+                }
+
+                val resolved = ResolvedModel(spec, finalFile, ModelLocationSource.INTERNAL_STORAGE)
+                _activeModel.value = resolved
+                _downloadState.value = ModelDownloadState.Idle
+                return@withContext Result.success(resolved)
+            } catch (ce: CancellationException) {
+                _downloadState.value = ModelDownloadState.Idle
+                throw ce
+            } catch (e: Exception) {
+                lastError = e
+            } finally {
+                connection?.disconnect()
+            }
         }
+
+        val err = lastError ?: IllegalStateException("خطا در دانلود مدل آفلاین. لطفاً اتصال اینترنت را بررسی کنید.")
+        val msg = err.localizedMessage ?: "خطا در دانلود مدل آفلاین"
+        _downloadState.value = ModelDownloadState.Error(msg)
+        Result.failure(err)
     }
 
     /**

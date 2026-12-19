@@ -357,7 +357,7 @@ class EditorViewModel(
                 }
                 cue.copy(words = newWords)
             }
-            current.copy(cues = updatedCues)
+            current.copy(cues = updatedCues, rawWords = updatedCues.flatMap { it.words })
         }
         return count
     }
@@ -391,7 +391,7 @@ class EditorViewModel(
                     out.add(cue)
                 }
             }
-            current.copy(cues = out)
+            current.copy(cues = out, rawWords = out.flatMap { it.words })
         }
     }
 
@@ -414,7 +414,7 @@ class EditorViewModel(
             val newList = current.cues.toMutableList()
             newList[idx] = merged
             newList.removeAt(idx + 1)
-            current.copy(cues = newList)
+            current.copy(cues = newList, rawWords = newList.flatMap { it.words })
         }
     }
 
@@ -460,13 +460,14 @@ class EditorViewModel(
                 }
                 cue.copy(words = remappedWords, startMs = newStart, endMs = newEnd)
             }.sortedBy { it.startMs }
-            current.copy(cues = updatedCues)
+            current.copy(cues = updatedCues, rawWords = updatedCues.flatMap { it.words })
         }
     }
 
     fun deleteCue(cueId: String) {
         updateProject { current ->
-            current.copy(cues = current.cues.filterNot { it.id == cueId })
+            val remaining = current.cues.filterNot { it.id == cueId }
+            current.copy(cues = remaining, rawWords = remaining.flatMap { it.words })
         }
     }
 
@@ -491,7 +492,8 @@ class EditorViewModel(
             endMs = words.last().endMs
         )
         updateProject { current ->
-            current.copy(cues = (current.cues + newCue).sortedBy { it.startMs })
+            val updated = (current.cues + newCue).sortedBy { it.startMs }
+            current.copy(cues = updated, rawWords = updated.flatMap { it.words })
         }
     }
 

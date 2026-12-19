@@ -13,12 +13,14 @@ data class WhisperModelSpec(
     val expectedSizeBytes: Long,
     val sha256: String?,
     val downloadUrl: String,
+    val mirrorUrls: List<String> = emptyList(),
     val dtwPresetCode: Int,
     val useGreedyNoFallback: Boolean,
     val isRecommended: Boolean = true
 ) {
     // Decimal MB matching Hugging Face & user-facing display (574 MB)
     val sizeMb: Int get() = ((expectedSizeBytes + 500_000L) / 1_000_000L).toInt()
+    val allDownloadUrls: List<String> get() = (listOf(downloadUrl) + mirrorUrls).distinct()
 
     companion object {
         const val DTW_NONE = 0
@@ -27,6 +29,7 @@ data class WhisperModelSpec(
         /**
          * Flagship 574 MB Persian Large-v3-Turbo (q5_0) model — fine-tuned specifically on Persian
          * colloquial speech with punctuation, mixed English words, and standard Android OBB support.
+         * Includes automatic dual-mirror fallback (GitHub Releases CDN -> Hugging Face).
          */
         val PERSIAN_TURBO_Q5 = WhisperModelSpec(
             id = "persian_large_v3_turbo_q5_0",
@@ -35,7 +38,10 @@ data class WhisperModelSpec(
             fileName = "ggml-large-v3-turbo-persian-q5_0.bin",
             expectedSizeBytes = 574_041_195L,
             sha256 = "d832fe5cd81c756bc1962765cff4a33cacde00a7701809837875245870b6d5a8",
-            downloadUrl = "https://huggingface.co/pejmans21/whisper-large-v3-turbo-persian-ggml/resolve/main/ggml-large-v3-turbo-persian-q5_0.bin",
+            downloadUrl = "https://github.com/hamed0057/zirnevis/releases/download/v1.0.0/ggml-large-v3-turbo-persian-q5_0.bin",
+            mirrorUrls = listOf(
+                "https://huggingface.co/pejmans21/whisper-large-v3-turbo-persian-ggml/resolve/main/ggml-large-v3-turbo-persian-q5_0.bin"
+            ),
             dtwPresetCode = DTW_LARGE_V3_TURBO,
             useGreedyNoFallback = true,
             isRecommended = true

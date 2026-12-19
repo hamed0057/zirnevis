@@ -6,7 +6,6 @@ import android.provider.OpenableColumns
 import ir.zirnevis.app.data.repository.CustomVocabularyStore
 import ir.zirnevis.app.domain.model.ExportAspectRatio
 import ir.zirnevis.app.domain.model.ProjectData
-import ir.zirnevis.app.domain.model.SpeechLanguage
 import ir.zirnevis.app.domain.model.StyleConfig
 import ir.zirnevis.app.domain.model.SubtitleStylePreset
 import ir.zirnevis.app.domain.model.TranscriptionAccuracyMode
@@ -157,12 +156,9 @@ class TranscriptionPipeline(
         val chunks = AudioChunkSplitter.splitOnNaturalPauses(speechSamples)
         val totalChunks = chunks.size.coerceAtLeast(1)
         val livePreviewBuilder = StringBuilder()
-        val langCode = options.speechLanguage.whisperCode
-        val initialPrompt = if (options.speechLanguage == SpeechLanguage.ENGLISH) {
-            null
-        } else {
-            vocabularyStore.buildWhisperInitialPrompt()
-        }
+        // Android app is dedicated to high-accuracy offline Persian (with mixed English brand/tech words)
+        val langCode = "fa"
+        val initialPrompt = vocabularyStore.buildWhisperInitialPrompt()
         val allShiftedSegments = ArrayList<NativeSegment>()
 
         try {
@@ -328,15 +324,11 @@ class TranscriptionPipeline(
             pauseSplitMs = options.pauseSplitThresholdMs
         )
         val vocabApplied = vocabularyStore.applyReplacements(energySyncedWords)
-        val processedWords = if (options.speechLanguage == SpeechLanguage.ENGLISH) {
-            vocabApplied
-        } else {
-            PersianTextProcessor.processWords(
-                words = vocabApplied,
-                removeFillers = options.removeFillers,
-                writingStyle = options.writingStyle
-            )
-        }
+        val processedWords = PersianTextProcessor.processWords(
+            words = vocabApplied,
+            removeFillers = options.removeFillers,
+            writingStyle = options.writingStyle
+        )
 
         val defaultStyle = StyleConfig.defaultFor(options.initialPreset)
         val cues = PersianTextProcessor.buildCues(
@@ -433,18 +425,29 @@ class TranscriptionPipeline(
     }
 
     private fun resolveDisplayTitle(uri: Uri): String {
-        return try {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) {
-                            cursor.getString(idx)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+        val fromContentResolver = try {
+            if (uri.scheme == "content") {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) {
+                                cursor.getString(idx)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                            } else null
                         } else null
-                    } else null
-                } ?: "پروژه جدید"
+                    }
+            } else null
         } catch (_: Exception) {
-            "پروژه جدید"
+            null
         }
+        if (!fromContentResolver.isNullOrBlank()) return fromContentResolver
+
+        // Fallback for file:// URIs (imported audio, shared media copies, audiograms)
+        val rawSeg = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')
+        val cleaned = rawSeg
+            ?.replace(Regex("_\\d{13}$"), "") // strip trailing epoch timestamp from imported copies
+            ?.replace('_', ' ')
+            ?.trim()
+        return cleaned?.takeIf { it.isNotBlank() } ?: "پروژه جدید"
     }
 }

@@ -992,7 +992,7 @@ class SubtitleCanvasRenderer(
     ): CueLayout {
         val fm = paint.fontMetrics
         val lineHeight = (fm.descent - fm.ascent) * lineSpacingMult.coerceIn(1.0f, 1.8f)
-        val spaceWidth = paint.measureText(" ") * 1.15f
+        val spaceWidth = max(paint.measureText(" ") * 1.35f, paint.textSize * 0.30f)
 
         data class Measured(val word: TimedWord, val index: Int, val width: Float)
         val measured = words.mapIndexed { idx, w -> Measured(w, idx, paint.measureText(w.text)) }

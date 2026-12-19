@@ -204,6 +204,21 @@ fun EditorScreen(
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    // Clear any stale completed/error export state left over from a previous project
+    LaunchedEffect(project?.id) {
+        val pid = project?.id ?: return@LaunchedEffect
+        val st = exportState
+        val belongsToOther = when (st) {
+            is BackgroundExportState.VideoSuccess -> st.projectId != pid
+            is BackgroundExportState.FileSuccess -> st.projectId != pid
+            is BackgroundExportState.Error -> st.projectId != pid
+            else -> false
+        }
+        if (belongsToOther) {
+            viewModel.resetExportState()
+        }
+    }
+
     // Auto-clear dragging HUD state smoothly 240ms after fingers lift from transform gesture
     LaunchedEffect(lastTransformTickMs) {
         if (lastTransformTickMs > 0L) {
@@ -1236,7 +1251,7 @@ private fun OnCanvasCueEditDialog(
     onShiftTiming: (deltaStartMs: Long, deltaEndMs: Long) -> Unit,
     onDeleteCue: () -> Unit
 ) {
-    var fullText by remember(cue.id, cue.fullText) { mutableStateOf(cue.fullText) }
+    var fullText by remember(cue.id) { mutableStateOf(cue.fullText) }
     var secondaryText by remember(cue.id) { mutableStateOf(cue.secondaryText.orEmpty()) }
     var selectedWordId by remember(cue.id) { mutableStateOf<String?>(null) }
 

@@ -94,7 +94,6 @@ import androidx.compose.ui.unit.dp
 import ir.zirnevis.app.R
 import ir.zirnevis.app.data.repository.CustomVocabularyStore
 import ir.zirnevis.app.domain.model.ProjectData
-import ir.zirnevis.app.domain.model.SpeechLanguage
 import ir.zirnevis.app.domain.model.TranscriptionAccuracyMode
 import ir.zirnevis.app.domain.model.TranscriptionOptions
 import ir.zirnevis.app.domain.model.WritingStyle
@@ -930,43 +929,6 @@ private fun PreTranscribeOptionsSheet(
             }
         }
 
-        // Speech Language selector (Persian / English / Auto-Detect)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = if (isAudioSource) "زبان گفتار داخل فایل صوتی" else "زبان گفتار داخل ویدیو",
-                style = MaterialTheme.typography.labelLarge,
-                color = ZirnevisPalette.TextSecondary
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF0A0C12)).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                SpeechLanguage.entries.forEach { lang ->
-                    val selected = options.speechLanguage == lang
-                    Box(
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) ZirnevisPalette.AccentCyan.copy(alpha = 0.22f) else Color.Transparent)
-                            .clickable { onOptionsChange(options.copy(speechLanguage = lang)) }
-                            .padding(vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = lang.persianTitle,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) ZirnevisPalette.AccentCyan else ZirnevisPalette.TextSecondary
-                        )
-                    }
-                }
-            }
-            if (options.speechLanguage == SpeechLanguage.ENGLISH) {
-                Text(
-                    text = "تبدیل گفتار انگلیسی به زیرنویس انگلیسی (برای ویدیوهای فارسیِ دارای کلمات انگلیسی، گزینه «فارسی» را انتخاب کنید)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ZirnevisPalette.AccentCyan
-                )
-            }
-        }
-
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("کیفیت تشخیص گفتار", style = MaterialTheme.typography.labelLarge, color = ZirnevisPalette.TextSecondary)
             Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF0A0C12)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -990,21 +952,19 @@ private fun PreTranscribeOptionsSheet(
             }
         }
 
-        if (options.speechLanguage != SpeechLanguage.ENGLISH) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("حالت نوشتار فارسی", style = MaterialTheme.typography.labelLarge, color = ZirnevisPalette.TextSecondary)
-                Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF0A0C12)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    WritingStyle.entries.forEach { style ->
-                        val selected = options.writingStyle == style
-                        Box(
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) ZirnevisPalette.SurfaceHighlight else Color.Transparent)
-                                .clickable { onOptionsChange(options.copy(writingStyle = style)) }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(style.persianTitle, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.White else ZirnevisPalette.TextSecondary)
-                        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("حالت نوشتار فارسی", style = MaterialTheme.typography.labelLarge, color = ZirnevisPalette.TextSecondary)
+            Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF0A0C12)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                WritingStyle.entries.forEach { style ->
+                    val selected = options.writingStyle == style
+                    Box(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) ZirnevisPalette.SurfaceHighlight else Color.Transparent)
+                            .clickable { onOptionsChange(options.copy(writingStyle = style)) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(style.persianTitle, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.White else ZirnevisPalette.TextSecondary)
                     }
                 }
             }

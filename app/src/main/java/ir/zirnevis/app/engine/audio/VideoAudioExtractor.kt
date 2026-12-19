@@ -82,6 +82,44 @@ class VideoAudioExtractor(private val context: Context) {
     }
 
     /**
+     * Copies a non-persistable shared/temp video URI (e.g. from Telegram or WhatsApp Share Sheet)
+     * up to 350 MB into private app storage so saved projects NEVER break with Permission Denial
+     * after the Activity restarts! Persistable Gallery / File Manager URIs are kept untouched.
+     */
+    suspend fun ensureStableVideoUri(uri: Uri, hasPersistableGrant: Boolean): Uri = withContext(Dispatchers.IO) {
+        if (hasPersistableGrant || uri.scheme == "file") return@withContext uri
+        try {
+            val dir = File(context.filesDir, "imported_media").apply { mkdirs() }
+            val ext = resolveFileExtension(uri).ifBlank { "mp4" }
+            val baseName = resolveDisplayNameWithoutExt(uri)
+                .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+                .take(36)
+                .ifBlank { "video" }
+            val target = File(dir, "${baseName}_${System.currentTimeMillis()}.$ext")
+            var totalCopied = 0L
+            val maxBytes = 350L * 1024L * 1024L
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(target).use { output ->
+                    val buf = ByteArray(256 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        totalCopied += n
+                        if (totalCopied > maxBytes) {
+                            target.delete()
+                            return@withContext uri
+                        }
+                        output.write(buf, 0, n)
+                    }
+                }
+            } ?: return@withContext uri
+            if (target.exists() && target.length() > 0L) Uri.fromFile(target) else uri
+        } catch (_: Exception) {
+            uri
+        }
+    }
+
+    /**
      * Copies a small non-persistable audio URI (e.g. Samsung Voice Recorder or Telegram temporary share)
      * into private app storage so saved Audio-Only projects never fail with Permission Denial later.
      */
@@ -445,7 +483,7 @@ class VideoAudioExtractor(private val context: Context) {
         }
     }
 
-    private fun pcmBufferToMonoFloat(buffer: ByteBuffer, channels: Int, pcmEncoding: Int): FloatArray {
+    internal fun pcmBufferToMonoFloat(buffer: ByteBuffer, channels: Int, pcmEncoding: Int): FloatArray {
         val ch = channels.coerceAtLeast(1)
         val le = buffer.slice().order(ByteOrder.LITTLE_ENDIAN)
         return when (pcmEncoding) {
@@ -468,6 +506,34 @@ class VideoAudioExtractor(private val context: Context) {
                     var sum = 0f
                     for (c in 0 until ch) sum += ((le.get().toInt() and 0xFF) - 128).toFloat()
                     (sum * invScale).coerceIn(-1f, 1f)
+                }
+            }
+            PCM_24BIT_PACKED -> {
+                val bytesPerFrame = ch * 3
+                val frameCount = le.remaining() / bytesPerFrame
+                if (frameCount <= 0) return FloatArray(0)
+                val invScale = 1f / (8_388_608f * ch)
+                FloatArray(frameCount) {
+                    var sum = 0f
+                    for (c in 0 until ch) {
+                        val b0 = le.get().toInt() and 0xFF
+                        val b1 = le.get().toInt() and 0xFF
+                        val b2 = le.get().toInt() // signed high byte
+                        val sample24 = (b2 shl 16) or (b1 shl 8) or b0
+                        sum += sample24.toFloat()
+                    }
+                    (sum * invScale).coerceIn(-1f, 1f)
+                }
+            }
+            PCM_32BIT -> {
+                val intBuf = le.asIntBuffer()
+                val frameCount = intBuf.remaining() / ch
+                if (frameCount <= 0) return FloatArray(0)
+                val invScale = 1.0 / (2_147_483_648.0 * ch)
+                FloatArray(frameCount) {
+                    var sum = 0.0
+                    for (c in 0 until ch) sum += intBuf.get().toDouble()
+                    (sum * invScale).toFloat().coerceIn(-1f, 1f)
                 }
             }
             else -> {
@@ -518,6 +584,9 @@ class VideoAudioExtractor(private val context: Context) {
 
     companion object {
         const val TARGET_SAMPLE_RATE = 16_000
+        // AudioFormat.ENCODING_PCM_24BIT_PACKED (API 31+) & ENCODING_PCM_32BIT (API 31+) numeric constants
+        const val PCM_24BIT_PACKED = 21
+        const val PCM_32BIT = 22
         private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "mkv", "webm", "m4v", "avi", "3gp", "3gpp", "ts", "mts", "flv")
         private val AUDIO_EXTENSIONS = setOf("m4a", "mp3", "wav", "ogg", "opus", "aac", "flac", "amr", "3ga", "wma", "oga", "caf")
 

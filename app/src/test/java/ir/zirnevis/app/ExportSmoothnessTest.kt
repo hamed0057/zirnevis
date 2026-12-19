@@ -2,9 +2,12 @@ package ir.zirnevis.app
 
 import androidx.media3.common.C
 import ir.zirnevis.app.domain.model.EntryExitAnimation
+import ir.zirnevis.app.domain.model.SpeechLanguage
 import ir.zirnevis.app.domain.model.StyleConfig
 import ir.zirnevis.app.domain.model.SubtitleCue
 import ir.zirnevis.app.domain.model.TimedWord
+import ir.zirnevis.app.domain.model.TranscriptionOptions
+import ir.zirnevis.app.domain.model.WhisperModelSpec
 import ir.zirnevis.app.engine.export.VfrGapFillerEffect
 import ir.zirnevis.app.engine.renderer.SubtitleCanvasRenderer
 import org.junit.Assert.assertEquals
@@ -99,5 +102,14 @@ class ExportSmoothnessTest {
         val midExit = SubtitleCanvasRenderer.computeAnimationAlpha(1965L, listOf(cue), cfg)
         assertTrue("Expected smooth mid-exit alpha (0.3..0.7), got $midExit", midExit in 0.3f..0.7f)
         assertEquals(0f, SubtitleCanvasRenderer.computeAnimationAlpha(2100L, listOf(cue), cfg), 0.001f)
+    }
+
+    @Test
+    fun androidPersianModel_hasDualMirrorDownloadUrlsAndPersianDefault() {
+        val spec = WhisperModelSpec.PERSIAN_TURBO_Q5
+        assertEquals(2, spec.allDownloadUrls.size)
+        assertTrue(spec.allDownloadUrls[0].contains("github.com/hamed0057/zirnevis"))
+        assertTrue(spec.allDownloadUrls[1].contains("huggingface.co"))
+        assertEquals(SpeechLanguage.PERSIAN, TranscriptionOptions().speechLanguage)
     }
 }
