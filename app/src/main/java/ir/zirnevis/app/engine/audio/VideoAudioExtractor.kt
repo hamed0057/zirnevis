@@ -97,7 +97,7 @@ class VideoAudioExtractor(private val context: Context) {
                 .ifBlank { "video" }
             val target = File(dir, "${baseName}_${System.currentTimeMillis()}.$ext")
             var totalCopied = 0L
-            val maxBytes = 350L * 1024L * 1024L
+            val maxBytes = 500L * 1024L * 1024L
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(target).use { output ->
                     val buf = ByteArray(256 * 1024)

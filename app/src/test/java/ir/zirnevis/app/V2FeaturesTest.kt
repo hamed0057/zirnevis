@@ -159,30 +159,33 @@ class V2FeaturesTest {
     }
 
     @Test
-    fun `splits 2-minute audio along natural pauses with exact original timeline offsets`() {
+    fun `splits 2-minute audio along natural pauses into Persian-safe chunks without token overflow`() {
         val sr = 16_000
         val totalSamples = 120 * sr // 2 minutes
         val samples = FloatArray(totalSamples) { i ->
             val sec = i / sr.toFloat()
-            // Insert clear 0.6s pauses at 24s, 48s, 72s, 96s
-            val inPause = (sec in 23.7f..24.3f) ||
-                (sec in 47.7f..48.3f) ||
-                (sec in 71.7f..72.3f) ||
-                (sec in 95.7f..96.3f)
+            // Insert clear 0.4s inter-sentence pauses every 12 seconds
+            val mod12 = sec % 12f
+            val inPause = (sec > 10f && (mod12 < 0.2f || mod12 > 11.8f))
             if (inPause) 0f else 0.25f * sin(2.0 * Math.PI * 300.0 * i / sr).toFloat()
         }
 
         val chunks = AudioChunkSplitter.splitOnNaturalPauses(samples)
-        assertTrue("Expected 4..6 chunks for 2-minute video, got ${chunks.size}", chunks.size in 4..6)
+        assertTrue("Expected 8..12 Persian-safe chunks for 2-minute video, got ${chunks.size}", chunks.size in 8..12)
         assertEquals(0L, chunks.first().offsetMs)
 
-        // Every chunk offset must match its startSample strictly and increase monotonically
+        // Every chunk must stay <= 15s (preventing Persian BPE truncation), match startSample, and cover full timeline
         for (idx in chunks.indices) {
+            val durMs = (chunks[idx].samples.size * 1000L) / sr
+            assertTrue("Chunk $idx exceeded 15.2s safe Persian limit: ${durMs}ms", durMs <= 15_200L)
             assertEquals((chunks[idx].startSample * 1000L) / sr, chunks[idx].offsetMs)
             if (idx > 0) {
-                assertTrue(chunks[idx].offsetMs > chunks[idx - 1].offsetMs + 15_000L)
+                assertTrue(chunks[idx].offsetMs > chunks[idx - 1].offsetMs + 8_000L)
             }
         }
+        // Final chunk must reach the end of the 2-minute video (zero trailing drop!)
+        val lastEndMs = chunks.last().offsetMs + (chunks.last().samples.size * 1000L) / sr
+        assertTrue("Final chunk must cover full audio duration, ended at ${lastEndMs}ms", lastEndMs >= 119_500L)
     }
 
     @Test

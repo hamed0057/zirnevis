@@ -57,11 +57,21 @@ private object Routes {
 fun ZirnevisNavGraph(
     app: ZirnevisApp,
     sharedMediaFlow: StateFlow<SharedIncomingMedia?>,
-    onConsumeSharedMedia: () -> Unit
+    onConsumeSharedMedia: (Long) -> Unit
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    fun safePopBack() {
+        if (navController.previousBackStackEntry != null) {
+            navController.popBackStack()
+        }
+    }
+
+    fun safePopBackToHome() {
+        navController.popBackStack(Routes.HOME, inclusive = false)
+    }
 
     val projectsStateFlow = remember(app) {
         app.projectRepository.observeProjects()
@@ -75,24 +85,63 @@ fun ZirnevisNavGraph(
     var pendingSrtVideoUri by remember { mutableStateOf<Uri?>(null) }
 
     // Handle direct video/audio shared from Gallery, Telegram, or File Manager!
+    // CRITICAL: Run async inspection/copy in `scope.launch` AFTER consuming the event so recomposition
+    // when sharedMediaFlow resets to null NEVER cancels the in-flight ensureStableVideoUri() copy!
     val incomingShare by sharedMediaFlow.collectAsState()
     LaunchedEffect(incomingShare?.eventId) {
         val shared = incomingShare ?: return@LaunchedEffect
-        onConsumeSharedMedia()
-        if (shared.isAudio) {
-            val stableAudio = app.audioExtractor.ensureStableAudioUri(shared.uri, hasPersistableGrant = false)
-            pendingPickedVideoUri = null
-            pendingCoverImageUri = null
-            pendingPickedAudioUri = stableAudio
-        } else {
-            val stableVideo = app.audioExtractor.ensureStableVideoUri(shared.uri, hasPersistableGrant = false)
-            pendingPickedAudioUri = null
-            pendingCoverImageUri = null
-            pendingPickedVideoUri = stableVideo
-        }
-        navController.navigate(Routes.HOME) {
-            popUpTo(Routes.HOME) { inclusive = true }
-            launchSingleTop = true
+        onConsumeSharedMedia(shared.eventId)
+        scope.launch {
+            val activeModel = app.modelManager.activeModel.value
+                ?: withContext(Dispatchers.IO) { app.modelManager.refreshInstalledModels() }
+            if (activeModel == null) {
+                Toast.makeText(
+                    context,
+                    "برای ساخت زیرنویس فایل اشتراک‌گذاری‌شده، ابتدا مدل آفلاین فارسی را نصب کنید.",
+                    Toast.LENGTH_LONG
+                ).show()
+                safePopBackToHome()
+                navController.navigate(Routes.MODELS) { launchSingleTop = true }
+                return@launch
+            }
+
+            if (!shared.hasPersistableGrant) {
+                Toast.makeText(context, "در حال آماده‌سازی فایل اشتراک‌گذاری‌شده...", Toast.LENGTH_SHORT).show()
+            }
+
+            val detectedKind = app.audioExtractor.inspectPickedMedia(shared.uri)
+            val isAudio = when (detectedKind) {
+                PickedMediaKind.AUDIO_ONLY -> true
+                PickedMediaKind.VIDEO -> false
+                PickedMediaKind.UNSUPPORTED -> {
+                    val hint = shared.mimeHint
+                    if (hint.startsWith("audio/") || hint == "application/ogg") {
+                        true
+                    } else if (hint.startsWith("video/")) {
+                        false
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "فایل اشتراک‌گذاری‌شده ویدیو یا فایل صوتی قابل پشتیبانی نیست.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@launch
+                    }
+                }
+            }
+
+            if (isAudio) {
+                val stableAudio = app.audioExtractor.ensureStableAudioUri(shared.uri, shared.hasPersistableGrant)
+                pendingPickedVideoUri = null
+                pendingCoverImageUri = null
+                pendingPickedAudioUri = stableAudio
+            } else {
+                val stableVideo = app.audioExtractor.ensureStableVideoUri(shared.uri, shared.hasPersistableGrant)
+                pendingPickedAudioUri = null
+                pendingCoverImageUri = null
+                pendingPickedVideoUri = stableVideo
+            }
+            safePopBackToHome()
         }
     }
 
@@ -148,13 +197,18 @@ fun ZirnevisNavGraph(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
+            val persistable = try {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                true
             } catch (_: Exception) {
+                false
             }
-            pendingPickedAudioUri = null
-            pendingCoverImageUri = null
-            pendingPickedVideoUri = uri
+            scope.launch {
+                val stableUri = app.audioExtractor.ensureStableVideoUri(uri, persistable)
+                pendingPickedAudioUri = null
+                pendingCoverImageUri = null
+                pendingPickedVideoUri = stableUri
+            }
         }
     }
 
@@ -337,13 +391,13 @@ fun ZirnevisNavGraph(
         composable(Routes.MODELS) {
             ModelManagerScreen(
                 modelManager = app.modelManager,
-                onBack = { navController.popBackStack() }
+                onBack = { safePopBack() }
             )
         }
 
         composable(Routes.HELP) {
             HelpGuideScreen(
-                onBack = { navController.popBackStack() }
+                onBack = { safePopBack() }
             )
         }
 
@@ -355,8 +409,8 @@ fun ZirnevisNavGraph(
                         popUpTo(Routes.HOME) { inclusive = false }
                     }
                 },
-                onMinimizeToBackground = { navController.popBackStack() },
-                onCancelAndBack = { navController.popBackStack() },
+                onMinimizeToBackground = { safePopBackToHome() },
+                onCancelAndBack = { safePopBackToHome() },
                 onOpenModelManager = { navController.navigate(Routes.MODELS) }
             )
         }
@@ -381,7 +435,7 @@ fun ZirnevisNavGraph(
                 audioExtractor = app.audioExtractor,
                 videoExporter = app.videoExporter,
                 onOpenHelp = { navController.navigate(Routes.HELP) },
-                onBack = { navController.popBackStack() }
+                onBack = { safePopBackToHome() }
             )
         }
     }

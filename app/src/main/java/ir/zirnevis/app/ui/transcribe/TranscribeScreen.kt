@@ -1,5 +1,6 @@
 package ir.zirnevis.app.ui.transcribe
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -40,6 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,19 +71,48 @@ fun TranscribeScreen(
 ) {
     val state by jobCoordinator.transcriptionState.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
+    // Single-shot guard so cancelling NEVER invokes popBackStack() twice (which popped HOME -> black screen!)
+    var hasNavigatedAway by remember { mutableStateOf(false) }
+
+    fun navigateBackOnce() {
+        if (!hasNavigatedAway) {
+            hasNavigatedAway = true
+            onCancelAndBack()
+        }
+    }
+
+    fun minimizeOnce() {
+        if (!hasNavigatedAway) {
+            hasNavigatedAway = true
+            onMinimizeToBackground()
+        }
+    }
+
+    BackHandler {
+        if (state is BackgroundTranscriptionState.Running) {
+            minimizeOnce()
+        } else {
+            jobCoordinator.clearTranscriptionError()
+            navigateBackOnce()
+        }
+    }
 
     // Wait until Activity is RESUMED (in foreground) before opening Editor so finished videos
     // NEVER start playing audio in the background when the user has minimized the app!
     LaunchedEffect(state, lifecycleOwner) {
+        if (hasNavigatedAway) return@LaunchedEffect
         when (val s = state) {
             is BackgroundTranscriptionState.Completed -> {
                 lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    jobCoordinator.consumeTranscriptionCompletion()
-                    onCompleted(s.projectId)
+                    if (!hasNavigatedAway) {
+                        hasNavigatedAway = true
+                        jobCoordinator.consumeTranscriptionCompletion()
+                        onCompleted(s.projectId)
+                    }
                 }
             }
             BackgroundTranscriptionState.Idle -> {
-                onCancelAndBack()
+                navigateBackOnce()
             }
             else -> Unit
         }
@@ -152,7 +185,7 @@ fun TranscribeScreen(
                             OutlinedButton(
                                 onClick = {
                                     jobCoordinator.clearTranscriptionError()
-                                    onCancelAndBack()
+                                    navigateBackOnce()
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp)
@@ -317,7 +350,7 @@ fun TranscribeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Button(
-                                    onClick = onMinimizeToBackground,
+                                    onClick = { minimizeOnce() },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = ZirnevisPalette.SurfaceHighlight)
@@ -326,6 +359,7 @@ fun TranscribeScreen(
                                 }
                                 OutlinedButton(
                                     onClick = {
+                                        hasNavigatedAway = true
                                         jobCoordinator.cancelTranscription()
                                         onCancelAndBack()
                                     },

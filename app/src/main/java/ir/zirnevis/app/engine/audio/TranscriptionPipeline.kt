@@ -75,6 +75,7 @@ class TranscriptionPipeline(
             liveText: String = "",
             indeterminate: Boolean = false
         ) {
+            if (cancelFlag.get()) return
             val clamped = rawProgress.coerceIn(0f, 1f)
             val monotonic = max(maxEmittedProgress, clamped)
             maxEmittedProgress = monotonic
@@ -132,7 +133,7 @@ class TranscriptionPipeline(
 
         if (cancelFlag.get()) throw CancellationException("عملیات لغو شد")
 
-        // 3. Acquire warm-cached native Whisper context
+        // 3. Acquire exclusively locked warm-cached native Whisper context (waits cleanly if a prior cancel is winding down)
         emitProgress(
             stage = TranscriptionStage.PREPARING_MODEL,
             rawProgress = 0.16f,
@@ -140,19 +141,10 @@ class TranscriptionPipeline(
         )
 
         WhisperNative.ensureLoaded()
-        WhisperNative.nativeResetCancel()
-
         val dtwCode = if (options.useDtwWordSync) WhisperModelSpec.DTW_LARGE_V3_TURBO else WhisperModelSpec.DTW_NONE
-        var ctxPtr = enginePool.acquireContext(resolvedModel.file.absolutePath, dtwCode)
-        if (ctxPtr == 0L && dtwCode != 0) {
-            ctxPtr = enginePool.acquireContext(resolvedModel.file.absolutePath, WhisperModelSpec.DTW_NONE)
-        }
-        if (ctxPtr == 0L) {
-            throw IllegalStateException("حافظه رم آزاد گوشی برای بارگذاری مدل ۵۷۴ مگابایتی کافی نبود. لطفاً چند برنامه پس‌زمینه را ببندید و دوباره تلاش کنید.")
-        }
 
-        // Split long audio into natural-pause 18..28s chunks on the EXACT original timeline
-        // (avoids whisper.cpp internal stitched VAD which clipped quiet Persian words & drifted timestamps!)
+        // Split long audio into natural-pause 9..15s chunks on the EXACT original timeline
+        // so high-density Persian speech NEVER hits Whisper's token limit or drifts out of sync!
         val chunks = AudioChunkSplitter.splitOnNaturalPauses(speechSamples)
         val totalChunks = chunks.size.coerceAtLeast(1)
         val livePreviewBuilder = StringBuilder()
@@ -161,7 +153,23 @@ class TranscriptionPipeline(
         val initialPrompt = vocabularyStore.buildWhisperInitialPrompt()
         val allShiftedSegments = ArrayList<NativeSegment>()
 
-        try {
+        enginePool.withLockedContext(
+            modelPath = resolvedModel.file.absolutePath,
+            dtwPresetCode = dtwCode,
+            fallbackDtwPresetCode = WhisperModelSpec.DTW_NONE
+        ) { ctxPtr ->
+            if (cancelFlag.get()) throw CancellationException("عملیات لغو شد")
+            if (ctxPtr == 0L) {
+                throw IllegalStateException("حافظه رم آزاد گوشی برای بارگذاری مدل ۵۷۴ مگابایتی کافی نبود. لطفاً چند برنامه پس‌زمینه را ببندید و دوباره تلاش کنید.")
+            }
+
+            // Reset native cancel flag ONLY inside the exclusive mutex AFTER confirming this job is still active
+            WhisperNative.nativeResetCancel()
+            if (cancelFlag.get()) {
+                WhisperNative.nativeRequestCancel()
+                throw CancellationException("عملیات لغو شد")
+            }
+
             val threadCount = WhisperNative.preferredBigCoreThreads()
             val useHighAccuracy = options.accuracyMode == TranscriptionAccuracyMode.HIGH_ACCURACY
 
@@ -196,6 +204,7 @@ class TranscriptionPipeline(
 
                 val callback = object : NativeWhisperCallback {
                     override fun onProgress(progressPercent: Int) {
+                        if (cancelFlag.get()) return
                         val clamped = progressPercent.coerceIn(0, 100)
                         val mapped = chunkBase + (clamped / 100f) * chunkWeight * 0.96f
                         emitProgress(
@@ -211,7 +220,7 @@ class TranscriptionPipeline(
                     }
 
                     override fun onEncoderBegin() {
-                        // Encoder takes ~35% of each chunk's compute; nudge forward monotonically without jumping back!
+                        if (cancelFlag.get()) return
                         emitProgress(
                             stage = TranscriptionStage.RUNNING_WHISPER,
                             rawProgress = chunkBase + chunkWeight * 0.18f,
@@ -221,6 +230,7 @@ class TranscriptionPipeline(
                     }
 
                     override fun onSegmentPreview(textBytes: ByteArray, segmentEndMs: Long) {
+                        if (cancelFlag.get()) return
                         val text = PersianTextProcessor.normalizePersianCharacters(String(textBytes, Charsets.UTF_8)).trim()
                         if (text.isNotEmpty()) {
                             if (livePreviewBuilder.isNotEmpty()) livePreviewBuilder.append(" ")
@@ -248,6 +258,8 @@ class TranscriptionPipeline(
                     initialPrompt = initialPrompt,
                     callback = callback
                 )
+
+                if (cancelFlag.get()) throw CancellationException("عملیات لغو شد")
 
                 if (chunkSegments != null) {
                     for (seg in chunkSegments) {
@@ -293,6 +305,7 @@ class TranscriptionPipeline(
                             override fun onSegmentPreview(textBytes: ByteArray, segmentEndMs: Long) = Unit
                         }
                     )
+                    if (cancelFlag.get()) throw CancellationException("عملیات لغو شد")
                     if (retrySegments != null) {
                         for (seg in retrySegments) {
                             allShiftedSegments.add(shiftSegmentByOffset(seg, chunk.offsetMs))
@@ -300,9 +313,6 @@ class TranscriptionPipeline(
                     }
                 }
             }
-        } finally {
-            // Keep model warm in RAM for 2 minutes for instant subsequent videos!
-            enginePool.releaseContextKeepWarm()
         }
 
         if (cancelFlag.get()) {

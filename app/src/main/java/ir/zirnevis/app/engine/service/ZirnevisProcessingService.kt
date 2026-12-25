@@ -34,14 +34,24 @@ class ZirnevisProcessingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // If startForegroundService() was called right before a rapid cancel/stop, satisfy Android's
+        // foreground contract first so Android 12-15 NEVER throws ForegroundServiceDidNotStartInTimeException!
+        val wasStartForegroundPending = startForegroundPending
+        startForegroundPending = false
         when (intent?.action) {
             ACTION_CANCEL -> {
+                if (wasStartForegroundPending && !isServiceRunning) {
+                    promoteToForegroundQuietly("در حال لغو پردازش...", "", 0, false)
+                }
                 val app = application as? ZirnevisApp
                 app?.jobCoordinator?.cancelAllActiveJobs()
                 stopSelfCleanly()
                 return START_NOT_STICKY
             }
             ACTION_STOP -> {
+                if (wasStartForegroundPending && !isServiceRunning) {
+                    promoteToForegroundQuietly("تکمیل شد", "", 100, false)
+                }
                 stopSelfCleanly()
                 return START_NOT_STICKY
             }
@@ -51,30 +61,47 @@ class ZirnevisProcessingService : Service() {
                 val progress = intent?.getIntExtra(EXTRA_PROGRESS, 0) ?: 0
                 val indeterminate = intent?.getBooleanExtra(EXTRA_INDETERMINATE, false) ?: false
 
-                acquireWakeLock()
-                val notification = buildProgressNotification(this, title, text, progress, indeterminate)
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(
-                            NOTIFICATION_ID_PROGRESS,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                        )
-                    } else {
-                        startForeground(NOTIFICATION_ID_PROGRESS, notification)
-                    }
-                    isServiceRunning = true
-                } catch (_: Exception) {
-                    // Gracefully degrade to regular notification if Android 14/15 restricts FGS start
-                    try {
-                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        nm.notify(NOTIFICATION_ID_PROGRESS, notification)
-                    } catch (_: Exception) {
-                    }
+                // If stop() was already called while this startForegroundService() Intent was queued in Binder,
+                // fulfill startForeground() once and stop immediately so the notification never sticks!
+                if (cancelPendingBeforeStart) {
+                    cancelPendingBeforeStart = false
+                    promoteToForegroundQuietly(title, text, progress, indeterminate)
+                    stopSelfCleanly()
+                    return START_NOT_STICKY
                 }
+
+                acquireWakeLock()
+                promoteToForegroundQuietly(title, text, progress, indeterminate)
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun promoteToForegroundQuietly(
+        title: String,
+        text: String,
+        progress: Int,
+        indeterminate: Boolean
+    ) {
+        val notification = buildProgressNotification(this, title, text, progress, indeterminate)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID_PROGRESS,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID_PROGRESS, notification)
+            }
+            isServiceRunning = true
+        } catch (_: Exception) {
+            try {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIFICATION_ID_PROGRESS, notification)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -123,6 +150,10 @@ class ZirnevisProcessingService : Service() {
 
         @Volatile
         private var isServiceRunning: Boolean = false
+        @Volatile
+        private var startForegroundPending: Boolean = false
+        @Volatile
+        private var cancelPendingBeforeStart: Boolean = false
 
         private const val ACTION_START_OR_UPDATE = "ir.zirnevis.app.action.UPDATE"
         private const val ACTION_STOP = "ir.zirnevis.app.action.STOP"
@@ -217,6 +248,8 @@ class ZirnevisProcessingService : Service() {
                     nm.notify(NOTIFICATION_ID_PROGRESS, notif)
                     return
                 }
+                cancelPendingBeforeStart = false
+                startForegroundPending = true
                 val intent = Intent(context, ZirnevisProcessingService::class.java).apply {
                     action = ACTION_START_OR_UPDATE
                     putExtra(EXTRA_TITLE, title)
@@ -226,14 +259,22 @@ class ZirnevisProcessingService : Service() {
                 }
                 ContextCompat.startForegroundService(context, intent)
             } catch (_: Exception) {
+                startForegroundPending = false
             }
         }
 
         fun stop(context: Context) {
+            val wasPending = startForegroundPending
             isServiceRunning = false
-            try {
-                context.stopService(Intent(context, ZirnevisProcessingService::class.java))
-            } catch (_: Exception) {
+            if (wasPending) {
+                // Let the queued startForegroundService() deliver onStartCommand(), satisfy startForeground(),
+                // and immediately stop itself cleanly — avoids Android 12+ ForegroundServiceDidNotStartInTimeException!
+                cancelPendingBeforeStart = true
+            } else {
+                try {
+                    context.stopService(Intent(context, ZirnevisProcessingService::class.java))
+                } catch (_: Exception) {
+                }
             }
             try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

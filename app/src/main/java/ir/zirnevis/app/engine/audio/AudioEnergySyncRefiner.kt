@@ -134,6 +134,14 @@ object AudioEnergySyncRefiner {
             }
             val totalWordWeight = wordWeights.sum().coerceAtLeast(1.0)
 
+            // Detect whether Whisper provided distinct non-collapsed token timestamps across the phrase.
+            // When Whisper timestamps are crisp and non-collapsed, trust Whisper more (72%) while
+            // still snapping outer phrase silence bounds & nudging 28% toward vocal energy peaks.
+            val distinctStarts = phrase.map { it.startMs / 40L }.distinct().size
+            val hasRichWhisperTimings = phrase.size >= 3 && distinctStarts >= (phrase.size * 0.7f).toInt()
+            val energyWeight = if (hasRichWhisperTimings) 0.28 else 0.65
+            val whisperWeight = 1.0 - energyWeight
+
             var accWordWeight = 0.0
             for (idx in phrase.indices) {
                 val w = phrase[idx]
@@ -146,7 +154,6 @@ object AudioEnergySyncRefiner {
                 val energyEndMs = speechStartFrame * FRAME_MS.toLong() +
                     findFrameForFraction(cumEnergy, totalEnergy * targetEndFraction) * FRAME_MS.toLong()
 
-                // Blend 65% acoustic energy boundary + 35% Whisper's own anchor (if inside trimmed phrase) for best stability
                 val phraseStartMs = speechStartFrame * FRAME_MS.toLong()
                 val phraseEndMs = speechEndFrame * FRAME_MS.toLong()
                 val whisperStartClamped = w.startMs.coerceIn(phraseStartMs, phraseEndMs)
@@ -155,13 +162,13 @@ object AudioEnergySyncRefiner {
                 val blendedStart = if (idx == 0) {
                     phraseStartMs
                 } else {
-                    (energyStartMs * 0.65 + whisperStartClamped * 0.35).toLong()
+                    (energyStartMs * energyWeight + whisperStartClamped * whisperWeight).toLong()
                 }.coerceAtLeast(lastGlobalEndMs)
 
                 val blendedEnd = if (idx == phrase.lastIndex) {
                     phraseEndMs
                 } else {
-                    (energyEndMs * 0.65 + whisperEndClamped * 0.35).toLong()
+                    (energyEndMs * energyWeight + whisperEndClamped * whisperWeight).toLong()
                 }.coerceAtLeast(blendedStart + 55L)
 
                 refined.add(w.copy(startMs = blendedStart, endMs = blendedEnd))

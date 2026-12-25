@@ -89,6 +89,8 @@ class BackgroundJobCoordinator(
     private var transcribeJob: Job? = null
     private var transcribeTimerJob: Job? = null
     private var transcribeCancelFlag = AtomicBoolean(false)
+    @Volatile
+    private var activeTranscribeRunId: Long = 0L
 
     private var exportJob: Job? = null
     private var lastNotifUpdateMs = 0L
@@ -194,6 +196,7 @@ class BackgroundJobCoordinator(
         work: suspend (AtomicBoolean, (TranscriptionProgress) -> Unit) -> ProjectData
     ) {
         cancelTranscription()
+        val myRunId = ++activeTranscribeRunId
         val cancelFlag = AtomicBoolean(false)
         transcribeCancelFlag = cancelFlag
 
@@ -220,8 +223,9 @@ class BackgroundJobCoordinator(
 
         transcribeTimerJob = appScope.launch {
             var sec = 0
-            while (true) {
+            while (activeTranscribeRunId == myRunId && !cancelFlag.get()) {
                 delay(1_000L)
+                if (activeTranscribeRunId != myRunId || cancelFlag.get()) break
                 sec++
                 val cur = _transcriptionState.value
                 if (cur is BackgroundTranscriptionState.Running) {
@@ -233,6 +237,7 @@ class BackgroundJobCoordinator(
         transcribeJob = appScope.launch {
             try {
                 val project = work(cancelFlag) { prog ->
+                    if (cancelFlag.get() || activeTranscribeRunId != myRunId) return@work
                     val cur = _transcriptionState.value
                     val elapsed = (cur as? BackgroundTranscriptionState.Running)?.elapsedSeconds ?: 0
                     _transcriptionState.value = BackgroundTranscriptionState.Running(
@@ -249,7 +254,9 @@ class BackgroundJobCoordinator(
                         indeterminate = prog.isIndeterminateEncoder
                     )
                 }
+                if (cancelFlag.get() || activeTranscribeRunId != myRunId) return@launch
                 repository.saveProject(project)
+                if (activeTranscribeRunId != myRunId) return@launch
                 transcribeTimerJob?.cancel()
                 _transcriptionState.value = BackgroundTranscriptionState.Completed(project.id)
                 stopServiceIfNothingRunning()
@@ -259,25 +266,30 @@ class BackgroundJobCoordinator(
                     message = "پروژه «${project.title}» آماده ویرایش و خروجی است."
                 )
             } catch (_: CancellationException) {
-                transcribeTimerJob?.cancel()
-                _transcriptionState.value = BackgroundTranscriptionState.Idle
-                stopServiceIfNothingRunning()
+                if (activeTranscribeRunId == myRunId) {
+                    transcribeTimerJob?.cancel()
+                    _transcriptionState.value = BackgroundTranscriptionState.Idle
+                    stopServiceIfNothingRunning()
+                }
             } catch (e: Exception) {
-                transcribeTimerJob?.cancel()
-                val msg = e.localizedMessage ?: "خطا در پردازش"
-                _transcriptionState.value = BackgroundTranscriptionState.Error(
-                    videoUri = initialUri,
-                    options = options,
-                    message = msg,
-                    mode = mode,
-                    coverImageUri = coverImageUri
-                )
-                stopServiceIfNothingRunning()
+                if (activeTranscribeRunId == myRunId && !cancelFlag.get()) {
+                    transcribeTimerJob?.cancel()
+                    val msg = e.localizedMessage ?: "خطا در پردازش"
+                    _transcriptionState.value = BackgroundTranscriptionState.Error(
+                        videoUri = initialUri,
+                        options = options,
+                        message = msg,
+                        mode = mode,
+                        coverImageUri = coverImageUri
+                    )
+                    stopServiceIfNothingRunning()
+                }
             }
         }
     }
 
     fun cancelTranscription() {
+        activeTranscribeRunId++
         pipeline.requestCancel(transcribeCancelFlag)
         transcribeJob?.cancel()
         transcribeJob = null

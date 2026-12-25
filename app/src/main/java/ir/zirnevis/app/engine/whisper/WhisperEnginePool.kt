@@ -7,15 +7,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Keeps the 574MB Whisper native context warm in RAM for 2 minutes after finishing transcription,
- * eliminating reload delay when processing back-to-back Reels, while automatically freeing RAM
- * on timeout or Android low-memory callbacks.
+ * eliminating reload delay when processing back-to-back Reels, while serializing all native C++
+ * access with a Mutex so cancelling and starting a new job can NEVER race on whisper_context*.
  */
 class WhisperEnginePool {
 
     private val lock = Any()
+    private val executionMutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var cachedPtr: Long = 0L
@@ -24,7 +27,28 @@ class WhisperEnginePool {
     private var inUse: Boolean = false
     private var evictJob: Job? = null
 
-    fun acquireContext(modelPath: String, dtwPresetCode: Int): Long {
+    /**
+     * Exclusively acquires the native whisper_context* (waiting cleanly if a recently cancelled
+     * native call is still winding down in C++), runs [block], and keeps the context warm on exit.
+     */
+    suspend fun <T> withLockedContext(
+        modelPath: String,
+        dtwPresetCode: Int,
+        fallbackDtwPresetCode: Int? = null,
+        block: suspend (ctxPtr: Long) -> T
+    ): T = executionMutex.withLock {
+        var ptr = acquireContextLocked(modelPath, dtwPresetCode)
+        if (ptr == 0L && fallbackDtwPresetCode != null && fallbackDtwPresetCode != dtwPresetCode) {
+            ptr = acquireContextLocked(modelPath, fallbackDtwPresetCode)
+        }
+        try {
+            block(ptr)
+        } finally {
+            releaseContextKeepWarm()
+        }
+    }
+
+    private fun acquireContextLocked(modelPath: String, dtwPresetCode: Int): Long {
         WhisperNative.ensureLoaded()
         synchronized(lock) {
             evictJob?.cancel()
@@ -54,7 +78,7 @@ class WhisperEnginePool {
         }
     }
 
-    fun releaseContextKeepWarm() {
+    private fun releaseContextKeepWarm() {
         synchronized(lock) {
             inUse = false
             evictJob?.cancel()

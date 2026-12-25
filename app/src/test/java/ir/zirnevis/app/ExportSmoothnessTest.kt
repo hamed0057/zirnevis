@@ -8,6 +8,7 @@ import ir.zirnevis.app.domain.model.SubtitleCue
 import ir.zirnevis.app.domain.model.TimedWord
 import ir.zirnevis.app.domain.model.TranscriptionOptions
 import ir.zirnevis.app.domain.model.WhisperModelSpec
+import ir.zirnevis.app.engine.audio.AudioChunkSplitter
 import ir.zirnevis.app.engine.export.VfrGapFillerEffect
 import ir.zirnevis.app.engine.renderer.SubtitleCanvasRenderer
 import org.junit.Assert.assertEquals
@@ -111,5 +112,30 @@ class ExportSmoothnessTest {
         assertTrue(spec.allDownloadUrls[0].contains("github.com/hamed0057/zirnevis"))
         assertTrue(spec.allDownloadUrls[1].contains("huggingface.co"))
         assertEquals(SpeechLanguage.PERSIAN, TranscriptionOptions().speechLanguage)
+    }
+
+    @Test
+    fun audioChunkSplitter_coversFull82sFastReelWithZeroDroppedSegments() {
+        val sr = 16_000
+        val totalSamples = (82.48f * sr).toInt()
+        // Simulate fast continuous speech with short 150ms pauses every ~11s (like the user's Instagram Reel)
+        val audio = FloatArray(totalSamples) { i ->
+            val sec = i / sr.toFloat()
+            val nearPause = (sec % 11.2f) in 11.02f..11.18f
+            if (nearPause) 0.001f else 0.22f * kotlin.math.sin(2.0 * Math.PI * 260.0 * i / sr).toFloat()
+        }
+
+        val chunks = AudioChunkSplitter.splitOnNaturalPauses(audio)
+        assertTrue("Expected 6..9 chunks for 82.48s Reel, got ${chunks.size}", chunks.size in 6..9)
+        assertEquals(0L, chunks.first().offsetMs)
+        var prevEndMs = 0L
+        for (c in chunks) {
+            val durMs = (c.samples.size * 1000L) / sr
+            assertTrue("Every Persian chunk must stay <= 15.2s to avoid token truncation (got ${durMs}ms)", durMs <= 15_200L)
+            // Zero unaccounted multi-second gaps between adjacent chunks
+            assertTrue("Unexpected gap before chunk: ${c.offsetMs - prevEndMs}ms", c.offsetMs - prevEndMs <= 400L)
+            prevEndMs = c.offsetMs + durMs
+        }
+        assertTrue("Last chunk must reach full 82.48s end, ended at ${prevEndMs}ms", prevEndMs >= 82_000L)
     }
 }

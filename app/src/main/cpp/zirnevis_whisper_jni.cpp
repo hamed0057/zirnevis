@@ -58,6 +58,9 @@ jbyteArray toByteArray(JNIEnv *env, const char *str) {
 }
 
 void progressCallback(struct whisper_context *, struct whisper_state *, int progress, void *user_data) {
+    if (g_cancel_requested.load(std::memory_order_acquire)) {
+        return;
+    }
     auto *bridge = static_cast<CallerThreadBridge *>(user_data);
     if (!bridge || !bridge->env || !bridge->callbackObj || !bridge->onProgressMethod) {
         return;
@@ -69,7 +72,7 @@ void progressCallback(struct whisper_context *, struct whisper_state *, int prog
 }
 
 bool encoderBeginCallback(struct whisper_context *, struct whisper_state *, void *user_data) {
-    if (g_cancel_requested.load(std::memory_order_relaxed)) {
+    if (g_cancel_requested.load(std::memory_order_acquire)) {
         return false;
     }
     auto *bridge = static_cast<CallerThreadBridge *>(user_data);
@@ -79,10 +82,13 @@ bool encoderBeginCallback(struct whisper_context *, struct whisper_state *, void
             bridge->env->ExceptionClear();
         }
     }
-    return !g_cancel_requested.load(std::memory_order_relaxed);
+    return !g_cancel_requested.load(std::memory_order_acquire);
 }
 
 void newSegmentCallback(struct whisper_context *ctx, struct whisper_state * /*state*/, int n_new, void *user_data) {
+    if (g_cancel_requested.load(std::memory_order_acquire)) {
+        return;
+    }
     auto *bridge = static_cast<CallerThreadBridge *>(user_data);
     if (!bridge || !bridge->env || !bridge->callbackObj || !bridge->onSegmentPreviewMethod || n_new <= 0) {
         return;
@@ -104,7 +110,7 @@ void newSegmentCallback(struct whisper_context *ctx, struct whisper_state * /*st
 
 // Called from ggml worker threads -> MUST be 100% pure C++ atomic read (NO JNI!)
 bool pureNativeAbortCallback(void * /*user_data*/) {
-    return g_cancel_requested.load(std::memory_order_relaxed);
+    return g_cancel_requested.load(std::memory_order_acquire);
 }
 
 } // namespace
@@ -115,14 +121,14 @@ JNIEXPORT void JNICALL
 Java_ir_zirnevis_app_engine_whisper_WhisperNative_nativeRequestCancel(
         JNIEnv * /*env*/,
         jobject /*thiz*/) {
-    g_cancel_requested.store(true, std::memory_order_relaxed);
+    g_cancel_requested.store(true, std::memory_order_release);
 }
 
 JNIEXPORT void JNICALL
 Java_ir_zirnevis_app_engine_whisper_WhisperNative_nativeResetCancel(
         JNIEnv * /*env*/,
         jobject /*thiz*/) {
-    g_cancel_requested.store(false, std::memory_order_relaxed);
+    g_cancel_requested.store(false, std::memory_order_release);
 }
 
 JNIEXPORT jlong JNICALL
@@ -201,12 +207,13 @@ Java_ir_zirnevis_app_engine_whisper_WhisperNative_nativeTranscribe(
     if (nSamples <= 0) {
         return nullptr;
     }
+    if (g_cancel_requested.load(std::memory_order_acquire)) {
+        return nullptr;
+    }
     jfloat *samples = env->GetFloatArrayElements(audioSamples, nullptr);
     if (!samples) {
         return nullptr;
     }
-
-    g_cancel_requested.store(false, std::memory_order_relaxed);
 
     const char *langChars = languageStr ? env->GetStringUTFChars(languageStr, nullptr) : nullptr;
     const char *vadPathChars = vadModelPathStr ? env->GetStringUTFChars(vadModelPathStr, nullptr) : nullptr;
@@ -298,8 +305,8 @@ Java_ir_zirnevis_app_engine_whisper_WhisperNative_nativeTranscribe(
     if (vadPathChars) env->ReleaseStringUTFChars(vadModelPathStr, vadPathChars);
     if (promptChars) env->ReleaseStringUTFChars(initialPromptStr, promptChars);
 
-    if (rc != 0 || g_cancel_requested.load(std::memory_order_relaxed)) {
-        LOGE("whisper_full returned %d (cancelled=%d)", rc, g_cancel_requested.load() ? 1 : 0);
+    if (rc != 0 || g_cancel_requested.load(std::memory_order_acquire)) {
+        LOGE("whisper_full returned %d (cancelled=%d)", rc, g_cancel_requested.load(std::memory_order_acquire) ? 1 : 0);
         return nullptr;
     }
 
