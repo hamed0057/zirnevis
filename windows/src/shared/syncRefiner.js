@@ -3,57 +3,175 @@
 const { genId, normalizePersianCharacters } = require('./persianNlp');
 
 /**
- * 1. Natural-pause 18..28s audio splitter (16kHz Mono Float32 PCM)
- *    Keeps exact original timeline offsets so Whisper never drifts or drops words!
+ * 1. Natural-pause audio splitter (16kHz Mono Float32 PCM)
+ *    - For Persian / Auto (high-density ~4.5 BPE tokens/word): splits into 8.5..13s chunks along
+ *      120ms inter-sentence breath valleys so prebuilt whisper-cli.exe NEVER hits its 220-token
+ *      per-window ceiling and NEVER drops 3-6s at the end of fast Reels!
+ *    - For English (low token density): uses 16..25s chunks with the same 120ms pause valley.
+ *    - Trims dead leading/trailing silence (< -46 dBFS, keeping 250ms safety pads) while keeping
+ *      exact original millisecond offsets (zero cumulative sync drift!).
  */
-function splitAudioOnNaturalPauses(samples16k) {
+function buildTrimmedChunk(samples16k, start, end, sr) {
+  if (end <= start) return null;
+  const frameSamples = 320; // 20ms
+  const leadPad = 4000; // 250ms safety lead-in
+  const tailPad = 4000; // 250ms safety tail
+  let activeStart = start;
+  let foundSound = false;
+
+  for (let pos = start; pos + frameSamples <= end; pos += frameSamples) {
+    let sumSq = 0;
+    for (let i = pos; i < pos + frameSamples; i += 4) {
+      const v = samples16k[i];
+      sumSq += v * v;
+    }
+    const rms = Math.sqrt(sumSq / (frameSamples / 4));
+    if (rms >= 0.005) {
+      activeStart = Math.max(start, pos - leadPad);
+      foundSound = true;
+      break;
+    }
+  }
+
+  if (!foundSound) {
+    // Check if pure digital silence (< -58 dBFS)
+    let sumSq = 0;
+    let count = 0;
+    for (let i = start; i < end; i += 8) {
+      const v = samples16k[i];
+      sumSq += v * v;
+      count++;
+    }
+    const rms = Math.sqrt(sumSq / Math.max(1, count));
+    if (rms < 0.0012) return null;
+    return { startSample: start, endSample: end, offsetMs: Math.round((start * 1000) / sr) };
+  }
+
+  let activeEnd = end;
+  for (let tailPos = end - frameSamples; tailPos >= activeStart; tailPos -= frameSamples) {
+    let sumSq = 0;
+    for (let i = tailPos; i < tailPos + frameSamples; i += 4) {
+      const v = samples16k[i];
+      sumSq += v * v;
+    }
+    const rms = Math.sqrt(sumSq / (frameSamples / 4));
+    if (rms >= 0.005) {
+      activeEnd = Math.min(end, tailPos + frameSamples + tailPad);
+      break;
+    }
+  }
+
+  const finalEnd = Math.max(activeStart + 1, activeEnd);
+  return {
+    startSample: activeStart,
+    endSample: finalEnd,
+    offsetMs: Math.round((activeStart * 1000) / sr)
+  };
+}
+
+function splitAudioOnNaturalPauses(samples16k, opts = {}) {
   const sr = 16000;
   const total = samples16k.length;
   if (total === 0) return [];
-  const maxSingleChunk = 28 * sr;
+
+  const isLowDensityLatin = String(opts.language || 'fa').toLowerCase() === 'en';
+  const minChunk = (isLowDensityLatin ? 16 : 8.5) * sr;
+  const targetChunk = (isLowDensityLatin ? 21 : 11.0) * sr;
+  const maxChunk = (isLowDensityLatin ? 25 : 13.0) * sr;
+  const maxSingleChunk = maxChunk;
+
   if (total <= maxSingleChunk) {
-    return [{ startSample: 0, endSample: total, offsetMs: 0 }];
+    const trimmed = buildTrimmedChunk(samples16k, 0, total, sr);
+    return [trimmed || { startSample: 0, endSample: total, offsetMs: 0 }];
   }
 
-  const minChunk = 16 * sr;
-  const targetChunk = 22 * sr;
-  const maxChunk = 27 * sr;
-  const winSize = 320; // 20ms RMS window
-
+  const step = 160; // 10ms search step
+  const valleyWin = 1920; // 120ms true inter-sentence breath window
   const chunks = [];
   let cursor = 0;
 
   while (cursor < total) {
     if (total - cursor <= maxSingleChunk) {
-      chunks.push({ startSample: cursor, endSample: total, offsetMs: Math.round((cursor * 1000) / sr) });
+      const last = buildTrimmedChunk(samples16k, cursor, total, sr);
+      if (last) chunks.push(last);
       break;
     }
 
-    const searchStart = Math.min(total - winSize, cursor + minChunk);
-    const searchEnd = Math.min(total - winSize, cursor + maxChunk);
-    let bestSplit = Math.min(total, cursor + targetChunk);
-    let bestScore = Infinity;
+    const searchStart = Math.min(total - valleyWin, Math.round(cursor + minChunk));
+    const searchEnd = Math.min(total - sr, Math.round(cursor + maxChunk));
+    let bestSplit = Math.min(total, Math.round(cursor + targetChunk));
+    let minAvgEnergy = Infinity;
 
-    for (let pos = searchStart; pos < searchEnd; pos += winSize) {
+    for (let pos = searchStart; pos + valleyWin <= searchEnd; pos += step) {
       let sumSq = 0;
-      for (let k = pos; k < pos + winSize && k < total; k++) {
+      for (let k = pos; k < pos + valleyWin; k += 4) {
         const v = samples16k[k];
         sumSq += v * v;
       }
-      const rms = Math.sqrt(sumSq / winSize);
-      const distPenalty = Math.abs(pos - (cursor + targetChunk)) / (10 * sr) * 0.004;
-      const score = rms + distPenalty;
-      if (score < bestScore) {
-        bestScore = score;
-        bestSplit = pos + Math.floor(winSize / 2);
+      const avgEnergy = sumSq / (valleyWin / 4);
+      if (avgEnergy < minAvgEnergy) {
+        minAvgEnergy = avgEnergy;
+        bestSplit = pos + Math.floor(valleyWin / 2);
       }
     }
 
-    chunks.push({ startSample: cursor, endSample: bestSplit, offsetMs: Math.round((cursor * 1000) / sr) });
+    const built = buildTrimmedChunk(samples16k, cursor, bestSplit, sr);
+    if (built) chunks.push(built);
     cursor = bestSplit;
   }
 
-  return chunks;
+  return chunks.length > 0 ? chunks : [{ startSample: 0, endSample: total, offsetMs: 0 }];
+}
+
+/**
+ * Finds the quietest 100ms natural pause near the middle [35%..65%] of a chunk
+ * for automatic safety re-splitting if ultra-fast speech ever approaches whisper-cli's 220-token ceiling.
+ */
+function findBestMidpointSplit(samples16k, startSample, endSample) {
+  const len = endSample - startSample;
+  const mid = startSample + Math.floor(len / 2);
+  const valleyWin = 1600; // 100ms
+  const step = 160; // 10ms
+  const sStart = startSample + Math.floor(len * 0.35);
+  const sEnd = startSample + Math.floor(len * 0.65);
+  if (sEnd - sStart <= valleyWin) return mid;
+
+  let best = mid;
+  let minE = Infinity;
+  for (let pos = sStart; pos + valleyWin <= sEnd; pos += step) {
+    let sumSq = 0;
+    for (let k = pos; k < pos + valleyWin; k += 4) {
+      const v = samples16k[k];
+      sumSq += v * v;
+    }
+    const avg = sumSq / (valleyWin / 4);
+    if (avg < minE) {
+      minE = avg;
+      best = pos + Math.floor(valleyWin / 2);
+    }
+  }
+  return best;
+}
+
+/**
+ * Detects when prebuilt whisper-cli.exe hit its internal 220-token ceiling (`n_text_ctx / 2 - 4`)
+ * and truncated speech mid-sentence (leaving high token count with no clean [_EOT_]/[_TT_...] ending).
+ */
+function isLikelyTokenTruncated(transcriptionArray) {
+  if (!Array.isArray(transcriptionArray) || transcriptionArray.length === 0) return false;
+  let totalTokens = 0;
+  for (const seg of transcriptionArray) {
+    if (Array.isArray(seg.tokens)) totalTokens += seg.tokens.length;
+  }
+  if (totalTokens >= 210) return true;
+  if (totalTokens >= 198) {
+    const lastSeg = transcriptionArray[transcriptionArray.length - 1];
+    const toks = Array.isArray(lastSeg && lastSeg.tokens) ? lastSeg.tokens : [];
+    const lastTokText = toks.length > 0 ? String(toks[toks.length - 1].text || '').trim() : '';
+    const endedCleanly = lastTokText === '[_EOT_]' || /^\[_TT_\d+\]$/.test(lastTokText);
+    if (!endedCleanly) return true;
+  }
+  return false;
 }
 
 /**
@@ -240,9 +358,13 @@ function refineWordTimingsWithAudioEnergy(words, samples16k, pauseSplitMs = 520)
     sorted[f] = r;
   }
   sorted.sort();
-  const noiseFloor = sorted[Math.floor(numFrames * 0.12)];
-  const speechRef = sorted[Math.floor(numFrames * 0.85)];
-  const threshold = Math.max(noiseFloor * 2.5, noiseFloor + (speechRef - noiseFloor) * 0.14, 0.008);
+  const noiseFloor = sorted[Math.floor(numFrames * 0.15)];
+  const speechRef = sorted[Math.floor(numFrames * 0.80)];
+  // Cap threshold below speechRef*0.45 so videos with constant background music never over-trim speech
+  const threshold = Math.max(
+    0.004,
+    Math.min(speechRef * 0.45, Math.max(noiseFloor * 1.8 + 0.003, speechRef * 0.18))
+  );
 
   // Group into continuous spoken phrases separated by >= pauseSplitMs
   const phrases = [];
@@ -266,16 +388,22 @@ function refineWordTimingsWithAudioEnergy(words, samples16k, pauseSplitMs = 520)
     const searchFrom = Math.max(0, Math.floor((pStart - 180) / frameMs));
     const searchTo = Math.min(numFrames - 1, Math.floor((pEnd + 180) / frameMs));
 
+    let phrasePeak = 0;
+    for (let f = searchFrom; f <= searchTo; f++) {
+      if (rms[f] > phrasePeak) phrasePeak = rms[f];
+    }
+    const localThreshold = Math.max(0.003, Math.min(phrasePeak * 0.22, threshold));
+
     let firstSpeechFrame = -1;
     for (let f = searchFrom; f <= searchTo - 2; f++) {
-      if (rms[f] >= threshold && rms[f + 1] >= threshold) {
+      if (rms[f] >= localThreshold && rms[f + 1] >= localThreshold) {
         firstSpeechFrame = f;
         break;
       }
     }
     let lastSpeechFrame = -1;
     for (let f = searchTo; f >= searchFrom + 2; f--) {
-      if (rms[f] >= threshold && rms[f - 1] >= threshold) {
+      if (rms[f] >= localThreshold && rms[f - 1] >= localThreshold) {
         lastSpeechFrame = f;
         break;
       }
@@ -313,6 +441,8 @@ function refineWordTimingsWithAudioEnergy(words, samples16k, pauseSplitMs = 520)
 
 module.exports = {
   splitAudioOnNaturalPauses,
+  findBestMidpointSplit,
+  isLikelyTokenTruncated,
   alignWhisperJsonSegments,
   refineWordTimingsWithAudioEnergy
 };

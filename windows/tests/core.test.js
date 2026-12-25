@@ -159,17 +159,46 @@ test('Subtitle Formats: SRT, WebVTT, Styled ASS, Word-JSON, and Bilingual SRT/VT
   assert.equal(parsed[0].words.length, 2);
 });
 
-test('Audio Splitter, Whisper Token Aligner & 10ms Vocal-Energy Sync Refiner', () => {
+test('Audio Splitter, Truncation Guard, Whisper Token Aligner & 10ms Vocal-Energy Sync Refiner', () => {
   const sr = 16000;
   const samples = new Float32Array(120 * sr);
   for (let i = 0; i < samples.length; i++) {
     const sec = i / sr;
-    const inPause = (sec >= 23.7 && sec <= 24.3) || (sec >= 47.7 && sec <= 48.3) || (sec >= 71.7 && sec <= 72.3) || (sec >= 95.7 && sec <= 96.3);
+    const mod11 = sec % 11;
+    const inPause = sec > 8 && (mod11 < 0.15 || mod11 > 10.85);
     samples[i] = inPause ? 0 : 0.25 * Math.sin((2 * Math.PI * 300 * i) / sr);
   }
-  const chunks = sync.splitAudioOnNaturalPauses(samples);
-  assert.ok(chunks.length >= 4 && chunks.length <= 6, `Unexpected chunk count: ${chunks.length}`);
-  assert.equal(chunks[0].offsetMs, 0);
+
+  // Persian chunks must stay <= 13.2s to never hit whisper-cli.exe's 220-token ceiling
+  const faChunks = sync.splitAudioOnNaturalPauses(samples, { language: 'fa' });
+  assert.ok(faChunks.length >= 9 && faChunks.length <= 14, `Unexpected Persian chunk count: ${faChunks.length}`);
+  assert.equal(faChunks[0].offsetMs, 0);
+  for (const c of faChunks) {
+    const durMs = ((c.endSample - c.startSample) * 1000) / sr;
+    assert.ok(durMs <= 13200, `Persian chunk exceeded 13.2s safe ceiling: ${durMs}ms`);
+  }
+  const lastEndMs = faChunks[faChunks.length - 1].endSample * 1000 / sr;
+  assert.ok(lastEndMs >= 119500, `Last Persian chunk must reach 120s end, got ${lastEndMs}ms`);
+
+  // English keeps longer efficient chunks (16..25s)
+  const enChunks = sync.splitAudioOnNaturalPauses(samples, { language: 'en' });
+  assert.ok(enChunks.length >= 5 && enChunks.length <= 8, `Unexpected English chunk count: ${enChunks.length}`);
+
+  // Truncation detector flags 215-token cutoffs and accepts clean EOT segments
+  const truncatedTokens = Array.from({ length: 215 }, () => ({ text: 'ت' }));
+  assert.equal(sync.isLikelyTokenTruncated([{ tokens: truncatedTokens }]), true);
+  const cleanTokens = [...Array.from({ length: 140 }, () => ({ text: 'ت' })), { text: '[_EOT_]' }];
+  assert.equal(sync.isLikelyTokenTruncated([{ tokens: cleanTokens }]), false);
+
+  // Midpoint pause split lands cleanly inside the quiet center pause
+  const midTest = new Float32Array(10 * sr);
+  for (let i = 0; i < midTest.length; i++) {
+    const sec = i / sr;
+    midTest[i] = (sec >= 4.7 && sec <= 5.1) ? 0 : 0.25 * Math.sin((2 * Math.PI * 300 * i) / sr);
+  }
+  const splitSample = sync.findBestMidpointSplit(midTest, 0, midTest.length);
+  const splitSec = splitSample / sr;
+  assert.ok(splitSec >= 4.65 && splitSec <= 5.15, `Expected midpoint pause split near 4.9s, got ${splitSec.toFixed(2)}s`);
 
   // Collapsed token timestamps redistribute smoothly
   const aligned = sync.alignWhisperJsonSegments([

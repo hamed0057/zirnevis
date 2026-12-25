@@ -18,6 +18,8 @@ const {
 } = require('../shared/persianNlp');
 const {
   splitAudioOnNaturalPauses,
+  findBestMidpointSplit,
+  isLikelyTokenTruncated,
   alignWhisperJsonSegments,
   refineWordTimingsWithAudioEnergy
 } = require('../shared/syncRefiner');
@@ -98,16 +100,16 @@ class WhisperEngine {
         signal
       });
 
-      emit('EXTRACTING_AUDIO', 0.14, 'تقسیم هوشمند صدا بر اساس مکث‌های طبیعی گوینده...');
-      const chunks = splitAudioOnNaturalPauses(samples16k);
-      if (chunks.length === 0) {
-        throw new Error('صدایی برای پردازش یافت نشد.');
-      }
-
       const vocab = this.store.getVocabulary();
       const langEntry = SPEECH_LANGUAGES.find((l) => l.id === options.speechLanguage) || SPEECH_LANGUAGES[0];
       const whisperLang = langEntry.whisperCode;
       const initialPrompt = whisperLang === 'en' ? null : buildWhisperInitialPrompt(vocab);
+
+      emit('EXTRACTING_AUDIO', 0.14, 'تقسیم هوشمند صدا بر اساس مکث‌های طبیعی گوینده...');
+      const chunks = splitAudioOnNaturalPauses(samples16k, { language: whisperLang });
+      if (chunks.length === 0) {
+        throw new Error('صدایی برای پردازش یافت نشد.');
+      }
 
       const settings = this.store.getSettings();
       const logicalCores = Math.max(2, (os.cpus() || []).length);
@@ -154,9 +156,68 @@ class WhisperEngine {
         const chunkWeight = (chunkLen / totalSamples) * 0.74;
         const chunkPrefix = chunks.length > 1 ? `بخش ${i + 1} از ${chunks.length} • ` : '';
 
-        const wavPath = path.join(tempRunDir, `chunk_${i}.wav`);
-        const outBase = path.join(tempRunDir, `chunk_${i}_out`);
-        this.ffmpeg.writeFloat32SliceToWav(samples16k, chunk.startSample, chunk.endSample, wavPath);
+        const runWavRange = async (startSample, endSample, tag, baseP, weightP) => {
+          const wavPath = path.join(tempRunDir, `chunk_${tag}.wav`);
+          const outBase = path.join(tempRunDir, `chunk_${tag}_out`);
+          this.ffmpeg.writeFloat32SliceToWav(samples16k, startSample, endSample, wavPath);
+
+          const execWithRuntime = (rt) => this._runWhisperChunk({
+            exePath: rt.exePath,
+            binDir: rt.binDir,
+            useGpu: rt.useGpu,
+            deviceIndex: rt.deviceIndex,
+            modelPath: activeModel.filePath,
+            dtwPreset: activeModel.dtwPreset,
+            wavPath,
+            outBase,
+            threads,
+            whisperLang,
+            translateToEnglish: Boolean(options.translateToEnglish),
+            highAccuracyMode: options.accuracyMode === 'HIGH_ACCURACY',
+            useDtwWordSync: Boolean(options.useDtwWordSync),
+            initialPrompt,
+            signal,
+            onChunkPercent: (pct) => {
+              emit(
+                'RUNNING_WHISPER',
+                baseP + (pct / 100) * weightP * 0.96,
+                `${chunkPrefix}تحلیل گفتار (${pct}٪)...`,
+                livePreviewText
+              );
+            },
+            onLiveSegmentLine: (line) => {
+              const clean = normalizePersianCharacters(line).trim();
+              if (clean) {
+                livePreviewText = livePreviewText ? `${livePreviewText} ${clean}` : clean;
+                if (livePreviewText.length > 260) {
+                  livePreviewText = '… ' + livePreviewText.slice(-240);
+                }
+                emit('RUNNING_WHISPER', baseP + weightP * 0.6, `${chunkPrefix}استخراج کلمات...`, livePreviewText);
+              }
+            }
+          });
+
+          try {
+            return await execWithRuntime(runtime);
+          } catch (chunkErr) {
+            if (runtime.useGpu && !signal.aborted && chunkErr.name !== 'AbortError') {
+              // Bulletproof automatic fallback to bundled CPU OpenBLAS if CUDA encounters VRAM/driver error
+              runtime = {
+                useGpu: false,
+                exePath: this.paths.whisperCliPath,
+                binDir: this.paths.binDir,
+                deviceIndex: 0,
+                gpuName: null,
+                engineLabel: 'CPU OpenBLAS (پشتیبان خودکار)'
+              };
+              activeEngineLabel = runtime.engineLabel;
+              activeEngineIsGpu = false;
+              emit('RUNNING_WHISPER', baseP, `${chunkPrefix}ادامه خودکار با موتور CPU OpenBLAS...`, livePreviewText);
+              return await execWithRuntime(runtime);
+            }
+            throw chunkErr;
+          }
+        };
 
         emit(
           'RUNNING_WHISPER',
@@ -167,67 +228,23 @@ class WhisperEngine {
           livePreviewText
         );
 
-        const runChunkWithRuntime = (rt) => this._runWhisperChunk({
-          exePath: rt.exePath,
-          binDir: rt.binDir,
-          useGpu: rt.useGpu,
-          deviceIndex: rt.deviceIndex,
-          modelPath: activeModel.filePath,
-          dtwPreset: activeModel.dtwPreset,
-          wavPath,
-          outBase,
-          threads,
-          whisperLang,
-          translateToEnglish: Boolean(options.translateToEnglish),
-          highAccuracyMode: options.accuracyMode === 'HIGH_ACCURACY',
-          useDtwWordSync: Boolean(options.useDtwWordSync),
-          initialPrompt,
-          signal,
-          onChunkPercent: (pct) => {
-            emit(
-              'RUNNING_WHISPER',
-              chunkBase + (pct / 100) * chunkWeight * 0.96,
-              `${chunkPrefix}تحلیل گفتار (${pct}٪)...`,
-              livePreviewText
-            );
-          },
-          onLiveSegmentLine: (line) => {
-            const clean = normalizePersianCharacters(line).trim();
-            if (clean) {
-              livePreviewText = livePreviewText ? `${livePreviewText} ${clean}` : clean;
-              if (livePreviewText.length > 260) {
-                livePreviewText = '… ' + livePreviewText.slice(-240);
-              }
-              emit('RUNNING_WHISPER', chunkBase + chunkWeight * 0.6, `${chunkPrefix}استخراج کلمات...`, livePreviewText);
-            }
-          }
-        });
+        const segs = await runWavRange(chunk.startSample, chunk.endSample, `${i}`, chunkBase, chunkWeight);
 
-        let segs;
-        try {
-          segs = await runChunkWithRuntime(runtime);
-        } catch (chunkErr) {
-          if (runtime.useGpu && !signal.aborted && chunkErr.name !== 'AbortError') {
-            // Bulletproof automatic fallback to bundled CPU OpenBLAS if CUDA encounters VRAM/driver error
-            runtime = {
-              useGpu: false,
-              exePath: this.paths.whisperCliPath,
-              binDir: this.paths.binDir,
-              deviceIndex: 0,
-              gpuName: null,
-              engineLabel: 'CPU OpenBLAS (پشتیبان خودکار)'
-            };
-            activeEngineLabel = runtime.engineLabel;
-            activeEngineIsGpu = false;
-            emit('RUNNING_WHISPER', chunkBase, `${chunkPrefix}ادامه خودکار با موتور CPU OpenBLAS...`, livePreviewText);
-            segs = await runChunkWithRuntime(runtime);
-          } else {
-            throw chunkErr;
-          }
+        // Safety net: if ultra-fast Persian speech EVER approaches whisper-cli's 220-token ceiling,
+        // automatically split just this chunk in half at its quietest midpoint pause and re-transcribe!
+        if (!signal.aborted && chunkLen > 6.5 * 16000 && isLikelyTokenTruncated(segs)) {
+          const midSample = findBestMidpointSplit(samples16k, chunk.startSample, chunk.endSample);
+          emit('RUNNING_WHISPER', chunkBase + chunkWeight * 0.5, `${chunkPrefix}تکمیل دقیق کلمات سریع...`, livePreviewText);
+          const leftSegs = await runWavRange(chunk.startSample, midSample, `${i}_a`, chunkBase, chunkWeight * 0.5);
+          const rightSegs = await runWavRange(midSample, chunk.endSample, `${i}_b`, chunkBase + chunkWeight * 0.5, chunkWeight * 0.5);
+          const leftOffsetMs = Math.round((chunk.startSample * 1000) / 16000);
+          const rightOffsetMs = Math.round((midSample * 1000) / 16000);
+          allAlignedWords.push(...alignWhisperJsonSegments(leftSegs, leftOffsetMs));
+          allAlignedWords.push(...alignWhisperJsonSegments(rightSegs, rightOffsetMs));
+        } else {
+          const chunkWords = alignWhisperJsonSegments(segs, chunk.offsetMs);
+          allAlignedWords.push(...chunkWords);
         }
-
-        const chunkWords = alignWhisperJsonSegments(segs, chunk.offsetMs);
-        allAlignedWords.push(...chunkWords);
         processedSamples += chunkLen;
         emit('RUNNING_WHISPER', chunkBase + chunkWeight, `${chunkPrefix}تکمیل شد`, livePreviewText);
       }
