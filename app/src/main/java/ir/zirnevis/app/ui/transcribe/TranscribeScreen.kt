@@ -66,8 +66,7 @@ fun TranscribeScreen(
     jobCoordinator: BackgroundJobCoordinator,
     onCompleted: (projectId: String) -> Unit,
     onMinimizeToBackground: () -> Unit,
-    onCancelAndBack: () -> Unit,
-    onOpenModelManager: () -> Unit
+    onCancelAndBack: () -> Unit
 ) {
     val state by jobCoordinator.transcriptionState.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -174,13 +173,6 @@ fun TranscribeScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = ZirnevisPalette.Primary)
                             ) {
                                 Text("تلاش مجدد")
-                            }
-                            OutlinedButton(
-                                onClick = onOpenModelManager,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text("مدیریت مدل آفلاین")
                             }
                             OutlinedButton(
                                 onClick = {

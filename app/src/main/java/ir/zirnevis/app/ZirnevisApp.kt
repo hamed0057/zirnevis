@@ -13,8 +13,12 @@ import ir.zirnevis.app.engine.renderer.PersianFontRegistry
 import ir.zirnevis.app.engine.renderer.SubtitleCanvasRenderer
 import ir.zirnevis.app.engine.service.BackgroundJobCoordinator
 import ir.zirnevis.app.engine.service.ZirnevisProcessingService
+import ir.zirnevis.app.engine.tinyasr.TinyAsrEnginePool
 import ir.zirnevis.app.engine.whisper.ModelManager
-import ir.zirnevis.app.engine.whisper.WhisperEnginePool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class ZirnevisApp : Application() {
 
@@ -26,7 +30,7 @@ class ZirnevisApp : Application() {
         private set
     lateinit var modelManager: ModelManager
         private set
-    lateinit var enginePool: WhisperEnginePool
+    lateinit var enginePool: TinyAsrEnginePool
         private set
     lateinit var fontRegistry: PersianFontRegistry
         private set
@@ -53,7 +57,15 @@ class ZirnevisApp : Application() {
         )
         vocabularyStore = CustomVocabularyStore(this)
         modelManager = ModelManager(this)
-        enginePool = WhisperEnginePool()
+        enginePool = TinyAsrEnginePool()
+        // Pre-unpack built-in TinyASR Persian v2 model asynchronously on first launch so even the very
+        // first transcription starts with zero setup wait!
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                modelManager.ensureBundledTinyAsrReady()
+            } catch (_: Exception) {
+            }
+        }
         fontRegistry = PersianFontRegistry(this)
         subtitleRenderer = SubtitleCanvasRenderer(fontRegistry)
         audioExtractor = VideoAudioExtractor(this)

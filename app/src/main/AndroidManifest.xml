@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Optional: only used when user chooses in-app model download; core app works 100% offline -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 100% Offline: ZERO internet permission required (Persian AI model is bundled directly inside APK) -->
 
     <!-- Background processing (Foreground Service + WakeLock + Status Notification) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

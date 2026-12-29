@@ -34,7 +34,6 @@ import ir.zirnevis.app.ui.editor.EditorScreen
 import ir.zirnevis.app.ui.editor.EditorViewModel
 import ir.zirnevis.app.ui.help.HelpGuideScreen
 import ir.zirnevis.app.ui.home.HomeScreen
-import ir.zirnevis.app.ui.models.ModelManagerScreen
 import ir.zirnevis.app.ui.transcribe.TranscribeScreen
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +45,6 @@ import kotlinx.coroutines.withContext
 
 private object Routes {
     const val HOME = "home"
-    const val MODELS = "models"
     const val HELP = "help"
     const val TRANSCRIBE = "transcribe"
     const val EDITOR = "editor/{projectId}"
@@ -92,19 +90,6 @@ fun ZirnevisNavGraph(
         val shared = incomingShare ?: return@LaunchedEffect
         onConsumeSharedMedia(shared.eventId)
         scope.launch {
-            val activeModel = app.modelManager.activeModel.value
-                ?: withContext(Dispatchers.IO) { app.modelManager.refreshInstalledModels() }
-            if (activeModel == null) {
-                Toast.makeText(
-                    context,
-                    "برای ساخت زیرنویس فایل اشتراک‌گذاری‌شده، ابتدا مدل آفلاین فارسی را نصب کنید.",
-                    Toast.LENGTH_LONG
-                ).show()
-                safePopBackToHome()
-                navController.navigate(Routes.MODELS) { launchSingleTop = true }
-                return@launch
-            }
-
             if (!shared.hasPersistableGrant) {
                 Toast.makeText(context, "در حال آماده‌سازی فایل اشتراک‌گذاری‌شده...", Toast.LENGTH_SHORT).show()
             }
@@ -267,7 +252,6 @@ fun ZirnevisNavGraph(
         composable(Routes.HOME) {
             HomeScreen(
                 projectsFlow = projectsStateFlow,
-                activeModelFlow = app.modelManager.activeModel,
                 bgTranscriptionFlow = app.jobCoordinator.transcriptionState,
                 bgExportFlow = app.jobCoordinator.exportState,
                 vocabularyStore = app.vocabularyStore,
@@ -346,9 +330,6 @@ fun ZirnevisNavGraph(
                 onOpenActiveTranscription = {
                     navController.navigate(Routes.TRANSCRIBE)
                 },
-                onOpenModelManager = {
-                    navController.navigate(Routes.MODELS)
-                },
                 onOpenHelpGuide = {
                     navController.navigate(Routes.HELP)
                 },
@@ -388,13 +369,6 @@ fun ZirnevisNavGraph(
             )
         }
 
-        composable(Routes.MODELS) {
-            ModelManagerScreen(
-                modelManager = app.modelManager,
-                onBack = { safePopBack() }
-            )
-        }
-
         composable(Routes.HELP) {
             HelpGuideScreen(
                 onBack = { safePopBack() }
@@ -410,8 +384,7 @@ fun ZirnevisNavGraph(
                     }
                 },
                 onMinimizeToBackground = { safePopBackToHome() },
-                onCancelAndBack = { safePopBackToHome() },
-                onOpenModelManager = { navController.navigate(Routes.MODELS) }
+                onCancelAndBack = { safePopBackToHome() }
             )
         }
 

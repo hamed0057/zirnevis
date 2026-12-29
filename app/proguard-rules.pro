@@ -1,4 +1,5 @@
-# Keep JNI native methods and callback classes for WhisperNative
+# Keep JNI native methods, callbacks, and @Serializable models for TinyASR (and legacy Whisper classes)
+-keep,includedescriptorclasses class ir.zirnevis.app.engine.tinyasr.** { *; }
 -keep class ir.zirnevis.app.engine.whisper.WhisperNative { *; }
 -keep class ir.zirnevis.app.engine.whisper.NativeToken { *; }
 -keep class ir.zirnevis.app.engine.whisper.NativeSegment { *; }

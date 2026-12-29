@@ -21,14 +21,20 @@ bazaar_dist/
 *.aab
 *.obb
 *.bin
-!app/src/main/assets/models/ggml-silero-v6.2.0.bin
-!windows/resources/models/ggml-silero-v6.2.0.bin
+*.gz
+*.tzf
+*.onnx
 
-# Third-party cloned upstream source
+# Prebuilt Rust static archives (rebuilt from third_party/tinyasr)
+app/src/main/cpp/prebuilt/
+
+# Third-party cloned upstream source & Rust build target
 third_party/
+windows/native/tinyasr-cli/target/
 
 # Windows Desktop build artifacts & bundled binaries (downloaded/packaged during CI/build)
 windows/node_modules/
 windows/dist/
+windows/dist_*/
 windows/.tmp_dl/
 windows/resources/bin/

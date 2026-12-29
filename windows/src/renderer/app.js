@@ -15,7 +15,6 @@
     modelCatalog: null,
     batchQueue: { isRunning: false, items: [] },
     hwEncoder: { id: 'libx264', label: 'x264 CPU' },
-    gpuTurbo: null,
     settings: {},
 
     // Active Editor state
@@ -41,13 +40,10 @@
     pendingMediaInfo: null,
     transcribeOpts: {
       speechLanguage: 'PERSIAN',
-      translateToEnglish: false,
       accuracyMode: 'FAST',
       writingStyle: 'COLLOQUIAL',
       removeFillers: true,
       enableDenoiser: false,
-      useDtwWordSync: false,
-      useWhisperGpu: true,
       initialPreset: 'INSTAGRAM'
     },
     transcribeTimer: null,
@@ -310,9 +306,7 @@
     state.modelCatalog = state.boot.modelCatalog;
     state.batchQueue = state.boot.batchQueue;
     state.hwEncoder = state.boot.hwEncoder;
-    state.gpuTurbo = state.boot.gpuTurbo || null;
     state.settings = state.boot.settings || {};
-    state.transcribeOpts.useWhisperGpu = state.settings.useWhisperGpu !== false;
 
     await loadAllFonts();
     bindGlobalEvents();
@@ -321,18 +315,6 @@
     populateStaticInspectorControls();
 
     // Live IPC listeners
-    api.onModelDownloadProgress((dl) => {
-      if (state.modelCatalog) {
-        state.modelCatalog.downloadState = dl;
-        if ($('dlgModels').open) renderModelsDialog();
-      }
-    });
-    api.onGpuDownloadProgress((dl) => {
-      if (state.gpuTurbo) {
-        state.gpuTurbo.downloadState = dl;
-        if ($('dlgGpuTurbo').open) renderGpuTurboDialog();
-      }
-    });
     api.onTranscribeProgress((prog) => {
       const pct = Math.round((prog.overallProgress || 0) * 100);
       $('transcribePct').textContent = `${R.toPersianDigits(pct)}٪`;
@@ -340,14 +322,14 @@
       $('transcribeDetail').textContent = prog.detailText || '';
       if (prog.engineLabel) {
         const engPill = $('transcribeEnginePill');
-        engPill.textContent = prog.isGpu ? `🚀 ${prog.engineLabel}` : `⚙️ ${prog.engineLabel}`;
-        engPill.className = prog.isGpu ? 'pill pill-gpu-turbo' : 'pill pill-info';
+        engPill.textContent = `⚡ ${prog.engineLabel}`;
+        engPill.className = 'pill pill-info';
       }
       const stageTitles = {
-        PREPARING_MODEL: 'بارگذاری مدل هوش مصنوعی آفلاین',
+        PREPARING_MODEL: 'آماده‌سازی موتور هوشمند داخلی',
         EXTRACTING_AUDIO: 'استخراج و پاکسازی صدای فایل',
-        RUNNING_WHISPER: 'تشخیص گفتار و زمان‌بندی کلمات',
-        POST_PROCESSING: 'همگام‌سازی ۱۰ میلی‌ثانیه‌ای با موج صدا'
+        RUNNING_WHISPER: 'تشخیص فوق‌سریع گفتار و زمان‌بندی کلمات',
+        POST_PROCESSING: 'مرتب‌سازی نهایی و نیم‌فاصله فارسی'
       };
       $('transcribeStageTitle').textContent = stageTitles[prog.stage] || 'در حال پردازش...';
       if (prog.liveRecognizedText) {
@@ -369,30 +351,9 @@
 
   // ==================== HOME VIEW ====================
   function renderHomeHeader() {
-    const gpuBtn = $('btnGpuTurbo');
-    const g = state.gpuTurbo;
-    if (g && g.active) {
-      gpuBtn.className = 'pill pill-gpu-turbo pill-clickable';
-      gpuBtn.textContent = '🚀 توربو NVIDIA CUDA فعال';
-    } else if (g && g.hasNvidia && g.installed && !g.enabledInSettings) {
-      gpuBtn.className = 'pill pill-info pill-clickable';
-      gpuBtn.textContent = '⚡ NVIDIA CUDA (خاموش)';
-    } else if (g && g.hasNvidia && !g.installed) {
-      gpuBtn.className = 'pill pill-gpu-ready pill-clickable';
-      gpuBtn.textContent = '⚡ NVIDIA • فعال‌سازی توربو';
-    } else {
-      gpuBtn.className = 'pill pill-info pill-clickable';
-      gpuBtn.textContent = `⚡ ${state.hwEncoder.label}`;
-    }
-
-    const active = state.modelCatalog && state.modelCatalog.activeModel;
-    const pill = $('btnOpenModels');
-    if (active) {
-      pill.className = 'pill pill-model-ok';
-      $('modelStatusText').textContent = `مدل آماده (${R.toPersianDigits(active.sizeMb)} مگ)`;
-    } else {
-      pill.className = 'pill pill-model-warn';
-      $('modelStatusText').textContent = 'نصب مدل آفلاین (۵۷۴ مگ)';
+    const hwPill = $('hwEncoderPill');
+    if (hwPill) {
+      hwPill.textContent = `⚡ ${state.hwEncoder.label}`;
     }
     updateBatchBadge();
   }
@@ -491,12 +452,6 @@
   async function handleIncomingFilePaths(filePaths) {
     if (!filePaths || filePaths.length === 0) return;
 
-    if (!state.modelCatalog || !state.modelCatalog.activeModel) {
-      showToast('ابتدا مدل آفلاین ۵۷۴ مگابایتی را نصب یا انتخاب کنید.');
-      openModelsDialog();
-      return;
-    }
-
     if (filePaths.length > 1) {
       state.batchQueue = await api.batchAddFiles(filePaths);
       updateBatchBadge();
@@ -519,18 +474,6 @@
   function openPreTranscribeDialog(info) {
     $('preTranscribeTitle').textContent = info.isAudioOnly ? 'تبدیل فایل صدا به زیرنویس آفلاین' : 'تنظیمات ساخت زیرنویس ویدیو';
     $('pickedFileChip').textContent = `${info.isAudioOnly ? '🎙️' : '🎬'} ${info.fileName} (${formatTime(info.durationMs)})`;
-
-    // Populate installed models dropdown
-    const sel = $('selTranscribeModel');
-    sel.innerHTML = '';
-    const installed = (state.modelCatalog.models || []).filter((m) => m.installed);
-    for (const m of installed) {
-      const opt = document.createElement('option');
-      opt.value = m.id;
-      opt.textContent = `${m.persianName} (${R.toPersianDigits(m.sizeMb)} مگ)`;
-      if (state.modelCatalog.activeModel && state.modelCatalog.activeModel.id === m.id) opt.selected = true;
-      sel.appendChild(opt);
-    }
 
     // Populate language segmented row
     const langRow = $('langSegRow');
@@ -556,27 +499,14 @@
     state.boot.constants.SPEECH_LANGUAGES.forEach((l, i) => {
       if (langBtns[i]) langBtns[i].classList.toggle('active', state.transcribeOpts.speechLanguage === l.id);
     });
-    const isEn = state.transcribeOpts.speechLanguage === 'ENGLISH' || state.transcribeOpts.translateToEnglish;
-    $('langHelperNote').classList.toggle('hidden', state.transcribeOpts.speechLanguage !== 'ENGLISH');
+    const isEn = state.transcribeOpts.speechLanguage === 'ENGLISH';
+    $('langHelperNote').classList.toggle('hidden', !isEn);
     $('writingStyleGroup').classList.toggle('hidden', isEn);
 
     document.querySelectorAll('[data-acc]').forEach((b) => b.classList.toggle('active', b.dataset.acc === state.transcribeOpts.accuracyMode));
     document.querySelectorAll('[data-wstyle]').forEach((b) => b.classList.toggle('active', b.dataset.wstyle === state.transcribeOpts.writingStyle));
     $('chkOptFillers').checked = state.transcribeOpts.removeFillers;
     $('chkOptDenoiser').checked = state.transcribeOpts.enableDenoiser;
-    $('chkOptDtw').checked = state.transcribeOpts.useDtwWordSync;
-    $('chkOptTranslateEn').checked = state.transcribeOpts.translateToEnglish;
-
-    const g = state.gpuTurbo;
-    const showGpuToggle = Boolean(g && g.hasNvidia && g.installed);
-    const showGpuPromo = Boolean(g && g.hasNvidia && !g.installed);
-    $('preTranscribeGpuToggleRow').classList.toggle('hidden', !showGpuToggle);
-    $('preTranscribeGpuBanner').classList.toggle('hidden', !showGpuPromo);
-    if (showGpuToggle) {
-      $('chkOptUseGpu').checked = state.transcribeOpts.useWhisperGpu !== false;
-      const gName = (g.primaryGpu && g.primaryGpu.name) || 'NVIDIA GPU';
-      $('preTranscribeGpuSubLabel').textContent = `اجرا روی ${gName} (در صورت خطا خودکار با CPU ادامه می‌دهد)`;
-    }
   }
 
   async function runSingleTranscription() {
@@ -584,18 +514,14 @@
     if (!filePath) return;
     $('dlgPreTranscribe').close();
 
-    const opts = {
-      ...state.transcribeOpts,
-      modelId: $('selTranscribeModel').value || null
-    };
+    const opts = { ...state.transcribeOpts };
 
-    $('transcribePct').textContent = '۳٪';
-    $('transcribeBarFill').style.width = '3%';
-    $('transcribeStageTitle').textContent = 'آماده‌سازی موتور آفلاین...';
+    $('transcribePct').textContent = '۴٪';
+    $('transcribeBarFill').style.width = '4%';
+    $('transcribeStageTitle').textContent = 'آماده‌سازی موتور هوشمند داخلی...';
     $('transcribeDetail').textContent = 'در حال استخراج صدا...';
-    const willUseGpu = Boolean(state.gpuTurbo && state.gpuTurbo.hasNvidia && state.gpuTurbo.installed && opts.useWhisperGpu !== false);
-    $('transcribeEnginePill').textContent = willUseGpu ? '🚀 NVIDIA CUDA' : '⚙️ CPU OpenBLAS';
-    $('transcribeEnginePill').className = willUseGpu ? 'pill pill-gpu-turbo' : 'pill pill-info';
+    $('transcribeEnginePill').textContent = '⚡ TinyASR v2 • آفلاین';
+    $('transcribeEnginePill').className = 'pill pill-info';
     $('transcribeLiveText').classList.add('hidden');
     $('transcribeLiveText').textContent = '';
 
@@ -1673,267 +1599,6 @@
     }
   }
 
-  // ==================== NVIDIA CUDA GPU TURBO DIALOG ====================
-  async function openGpuTurboDialog(forceRefresh = false) {
-    state.gpuTurbo = await api.getGpuStatus(forceRefresh);
-    renderHomeHeader();
-    renderGpuTurboDialog();
-    if (!$('dlgGpuTurbo').open) $('dlgGpuTurbo').showModal();
-  }
-
-  function renderGpuTurboDialog() {
-    const g = state.gpuTurbo;
-    if (!g) return;
-
-    const sum = $('gpuHardwareSummary');
-    if (g.hasNvidia && g.primaryGpu) {
-      const vramTxt = g.primaryGpu.vramMb > 0
-        ? `${R.toPersianDigits((g.primaryGpu.vramMb / 1024).toFixed(1))} گیگابایت`
-        : 'تشخیص خودکار';
-      const drvTxt = g.primaryGpu.driverVersion
-        ? `نسخه ${g.primaryGpu.driverVersion}`
-        : 'نصب‌شده';
-      const whisperStatus = g.active
-        ? '<span style="color:#4ade80;">🚀 توربو NVIDIA CUDA فعال</span>'
-        : g.installed
-          ? '<span style="color:#fde047;">نصب‌شده (فعلاً خاموش)</span>'
-          : '<span style="color:var(--cyan);">⚙️ CPU OpenBLAS (آماده ارتقا به CUDA)</span>';
-
-      sum.innerHTML = `
-        <div class="row-between">
-          <b style="font-size:14.5px;color:#fff;">🎮 ${escapeHtml(g.primaryGpu.name)}</b>
-          <span class="pill ${g.active ? 'pill-gpu-turbo' : 'pill-gpu-ready'}">${g.active ? 'CUDA فعال' : 'NVIDIA شناسایی شد'}</span>
-        </div>
-        <div class="gpu-summary-grid">
-          <div class="gpu-stat-box"><small>حافظه گرافیکی (VRAM) / درایور</small><b>${vramTxt} • ${escapeHtml(drvTxt)}</b></div>
-          <div class="gpu-stat-box"><small>شتاب‌دهنده رندر خروجی ویدیو</small><b>⚡ ${escapeHtml((g.hwEncoder && g.hwEncoder.label) || 'NVENC')}</b></div>
-          <div class="gpu-stat-box" style="grid-column:1/-1;"><small>موتور هوش مصنوعی تشخیص گفتار (Whisper)</small><b>${whisperStatus}</b></div>
-        </div>`;
-    } else {
-      sum.innerHTML = `
-        <div class="row-between">
-          <b style="font-size:14px;color:#fff;">⚙️ کارت گرافیک NVIDIA روی این سیستم شناسایی نشد</b>
-          <span class="pill pill-info">حالت بهینه CPU</span>
-        </div>
-        <div class="muted-text" style="line-height:1.7;">
-          موتور <b>OpenBLAS چند‌هسته‌ای</b> برای پردازنده شما و انکودر <b>${escapeHtml((g.hwEncoder && g.hwEncoder.label) || 'x264 CPU')}</b> برای رندر خروجی به‌طور کامل فعال و بدون نیاز به تنظیم اضافه است.
-          (توربوی CUDA فقط مخصوص کارت‌های گرافیک NVIDIA GeForce / RTX / Quadro است.)
-        </div>`;
-    }
-
-    // Active control box when installed
-    const ctrl = $('gpuActiveControlCard');
-    ctrl.classList.toggle('hidden', !g.installed);
-    if (g.installed) {
-      $('chkGpuTurboEnabled').checked = g.enabledInSettings !== false;
-      const sizeMb = g.installedSizeBytes > 0 ? R.toPersianDigits(Math.round(g.installedSizeBytes / 1_000_000)) : '—';
-      const varLabel = g.installedVariant === 'cuda118' ? 'CUDA 11.8' : 'CUDA 12.4';
-      $('gpuInstalledMeta').textContent = `بسته رسمی ${varLabel} (${g.installedVersion || 'b5907'}) نصب‌شده (${sizeMb} مگابایت روی دیسک) — ۵ تا ۱۵ برابر سریع‌تر از CPU`;
-
-      const devRow = $('gpuDeviceRow');
-      if (g.gpus && g.gpus.length > 1) {
-        devRow.classList.remove('hidden');
-        const sel = $('selGpuDevice');
-        sel.innerHTML = '';
-        for (const dev of g.gpus) {
-          const opt = document.createElement('option');
-          opt.value = String(dev.index);
-          opt.textContent = `GPU #${dev.index}: ${dev.name}${dev.vramMb ? ` (${(dev.vramMb / 1024).toFixed(1)} GB)` : ''}`;
-          if (Number(g.deviceIndex) === Number(dev.index)) opt.selected = true;
-          sel.appendChild(opt);
-        }
-      } else {
-        devRow.classList.add('hidden');
-      }
-    }
-
-    // Variants list
-    const wrap = $('gpuVariantsContainer');
-    wrap.innerHTML = '';
-    const dl = g.downloadState || { status: 'idle' };
-    const isBusy = dl.status === 'downloading' || dl.status === 'extracting' || dl.status === 'verifying';
-
-    for (const v of (g.variants || [])) {
-      const isThisInstalled = g.installed && g.installedVariant === v.id;
-      const isRec = g.recommendedVariant === v.id;
-      const isThisDl = dl.status === 'downloading' && dl.variantId === v.id;
-      const isThisStage = (dl.status === 'extracting' || dl.status === 'verifying') && dl.variantId === v.id;
-
-      const card = document.createElement('div');
-      card.className = `model-card ${isThisInstalled ? 'installed active-model' : ''}`;
-
-      let actionHtml = '';
-      if (isThisDl) {
-        const pct = dl.totalBytes > 0 ? Math.round((dl.downloadedBytes / dl.totalBytes) * 100) : 0;
-        const speedMb = (dl.speedBytesPerSec / 1_000_000).toFixed(1);
-        actionHtml = `
-          <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
-          <div class="row-between">
-            <span class="muted-text">${formatMb(dl.downloadedBytes)} از ${formatMb(dl.totalBytes)} مگابایت (${R.toPersianDigits(speedMb)} MB/s)</span>
-            <button class="btn btn-xs btn-danger" data-cancel-gpu>توقف</button>
-          </div>`;
-      } else if (isThisStage) {
-        actionHtml = `
-          <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:100%"></div></div>
-          <span class="val-cyan">${escapeHtml(dl.detail || 'در حال استخراج و بررسی سلامت CUDA...')}</span>`;
-      } else if (isThisInstalled) {
-        actionHtml = `<span style="color:var(--green);font-size:12px;font-weight:700;">✓ این نسخه هم‌اکنون نصب و آماده است</span>`;
-      } else {
-        const btnDisabled = isBusy || !g.hasNvidia;
-        const btnText = !g.hasNvidia
-          ? 'نیازمند کارت گرافیک NVIDIA'
-          : `⬇ دانلود و نصب خودکار (${R.toPersianDigits(v.sizeMb)} مگابایت)`;
-        actionHtml = `<button class="btn ${isRec ? 'btn-primary' : 'btn-surface'} btn-sm" data-install-gpu="${v.id}" ${btnDisabled ? 'disabled' : ''}>${btnText}</button>`;
-      }
-
-      card.innerHTML = `
-        <div class="row-between">
-          <div><b>${escapeHtml(v.title)}</b></div>
-          <div class="row-gap-sm">
-            <span class="pill pill-info">${R.toPersianDigits(v.sizeMb)} مگ</span>
-            ${isRec ? '<span class="badge-desktop">پیشنهادی برای درایور شما</span>' : `<span class="badge-desktop">${escapeHtml(v.badge)}</span>`}
-          </div>
-        </div>
-        <div class="muted-text">${escapeHtml(v.description)}</div>
-        ${actionHtml}`;
-
-      const btnInst = card.querySelector('[data-install-gpu]');
-      if (btnInst) {
-        btnInst.addEventListener('click', async () => {
-          try {
-            state.gpuTurbo = await api.installGpuTurbo(v.id);
-            state.settings.useWhisperGpu = true;
-            state.transcribeOpts.useWhisperGpu = true;
-            renderHomeHeader();
-            renderGpuTurboDialog();
-            if ($('dlgPreTranscribe').open) syncPreTranscribeUi();
-            showToast('🚀 توربوی NVIDIA CUDA با موفقیت نصب و فعال شد!', 4500);
-          } catch (err) {
-            state.gpuTurbo = await api.getGpuStatus(false);
-            renderHomeHeader();
-            renderGpuTurboDialog();
-            showToast(err.message || 'خطا در نصب موتور CUDA', 5000);
-          }
-        });
-      }
-
-      const btnCancel = card.querySelector('[data-cancel-gpu]');
-      if (btnCancel) {
-        btnCancel.addEventListener('click', async () => {
-          state.gpuTurbo = await api.cancelGpuInstall();
-          renderGpuTurboDialog();
-        });
-      }
-
-      wrap.appendChild(card);
-    }
-  }
-
-  // ==================== MODELS DIALOG ====================
-  async function openModelsDialog() {
-    state.modelCatalog = await api.getModelStatus();
-    renderModelsDialog();
-    $('dlgModels').showModal();
-  }
-
-  function renderModelsDialog() {
-    const wrap = $('modelsListContainer');
-    wrap.innerHTML = '';
-    const cat = state.modelCatalog;
-    if (!cat) return;
-
-    const dl = cat.downloadState || { status: 'idle' };
-    for (const m of cat.models) {
-      const isAct = cat.activeModel && cat.activeModel.id === m.id;
-      const isDl = dl.status === 'downloading' && dl.modelId === m.id;
-      const isVer = dl.status === 'verifying' && dl.modelId === m.id;
-
-      const card = document.createElement('div');
-      card.className = `model-card ${m.installed ? 'installed' : ''} ${isAct ? 'active-model' : ''}`;
-
-      let actionHtml = '';
-      if (isDl) {
-        const pct = dl.totalBytes > 0 ? Math.round((dl.downloadedBytes / dl.totalBytes) * 100) : 0;
-        const speedMb = (dl.speedBytesPerSec / 1_000_000).toFixed(1);
-        actionHtml = `
-          <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
-          <div class="row-between">
-            <span class="muted-text">${formatMb(dl.downloadedBytes)} از ${formatMb(dl.totalBytes)} مگابایت (${R.toPersianDigits(speedMb)} MB/s)</span>
-            <button class="btn btn-xs btn-danger" data-cancel-dl>توقف</button>
-          </div>`;
-      } else if (isVer) {
-        actionHtml = `<span class="val-cyan">در حال بررسی سلامت فایل (SHA-256)...</span>`;
-      } else if (m.installed) {
-        actionHtml = `
-          <div class="row-between">
-            <span style="color:var(--green);font-size:12px;font-weight:700;">${isAct ? '✓ مدل فعال فعلی' : '✓ نصب‌شده و آماده'}</span>
-            <div class="row-gap-sm">
-              ${!isAct ? '<button class="btn btn-xs btn-cyan" data-select>انتخاب به‌عنوان مدل فعال</button>' : ''}
-              <button class="btn btn-xs btn-danger" data-delete>حذف</button>
-            </div>
-          </div>`;
-      } else {
-        actionHtml = `<button class="btn btn-primary btn-sm" data-download ${dl.status === 'downloading' ? 'disabled' : ''}>⬇ دانلود یک‌باره (${R.toPersianDigits(m.sizeMb)} مگابایت)</button>`;
-      }
-
-      card.innerHTML = `
-        <div class="row-between">
-          <div><b>${escapeHtml(m.persianName)}</b></div>
-          <div class="row-gap-sm">
-            <span class="pill pill-info">${R.toPersianDigits(m.sizeMb)} مگ</span>
-            <span class="badge-desktop">${escapeHtml(m.badge)}</span>
-          </div>
-        </div>
-        <div class="muted-text">${escapeHtml(m.description)}</div>
-        ${actionHtml}`;
-
-      const btnDl = card.querySelector('[data-download]');
-      if (btnDl) {
-        btnDl.addEventListener('click', async () => {
-          try {
-            state.modelCatalog = await api.downloadModel(m.id);
-            renderHomeHeader();
-            renderModelsDialog();
-            showToast(`مدل «${m.persianName}» آماده شد!`);
-          } catch (err) {
-            state.modelCatalog = await api.getModelStatus();
-            renderModelsDialog();
-            showToast(err.message || 'خطا در دانلود مدل', 4500);
-          }
-        });
-      }
-      const btnCancel = card.querySelector('[data-cancel-dl]');
-      if (btnCancel) {
-        btnCancel.addEventListener('click', async () => {
-          state.modelCatalog = await api.cancelModelDownload();
-          renderModelsDialog();
-        });
-      }
-      const btnSel = card.querySelector('[data-select]');
-      if (btnSel) {
-        btnSel.addEventListener('click', async () => {
-          state.modelCatalog = await api.selectModel(m.id);
-          renderHomeHeader();
-          renderModelsDialog();
-          showToast('مدل فعال تغییر کرد');
-        });
-      }
-      const btnDel = card.querySelector('[data-delete]');
-      if (btnDel) {
-        btnDel.addEventListener('click', async () => {
-          const ok = await openConfirmDialog('حذف مدل آفلاین', `مدل «${m.persianName}» از حافظه حذف شود؟`);
-          if (ok) {
-            state.modelCatalog = await api.deleteModel(m.id);
-            renderHomeHeader();
-            renderModelsDialog();
-          }
-        });
-      }
-
-      wrap.appendChild(card);
-    }
-  }
-
   // ==================== BATCH QUEUE DIALOG ====================
   function openBatchDialog() {
     renderBatchDialog();
@@ -2073,8 +1738,6 @@
       }
     });
     $('projectSearchInput').addEventListener('input', renderProjectsGrid);
-    $('btnGpuTurbo').addEventListener('click', () => openGpuTurboDialog(false));
-    $('btnOpenModels').addEventListener('click', openModelsDialog);
     $('btnOpenBatch').addEventListener('click', openBatchDialog);
     $('btnOpenVocab').addEventListener('click', () => {
       renderVocabDialog();
@@ -2098,17 +1761,6 @@
     });
     $('chkOptFillers').addEventListener('change', (e) => { state.transcribeOpts.removeFillers = e.target.checked; });
     $('chkOptDenoiser').addEventListener('change', (e) => { state.transcribeOpts.enableDenoiser = e.target.checked; });
-    $('chkOptDtw').addEventListener('change', (e) => { state.transcribeOpts.useDtwWordSync = e.target.checked; });
-    $('chkOptTranslateEn').addEventListener('change', (e) => {
-      state.transcribeOpts.translateToEnglish = e.target.checked;
-      syncPreTranscribeUi();
-    });
-    $('chkOptUseGpu').addEventListener('change', (e) => {
-      state.transcribeOpts.useWhisperGpu = e.target.checked;
-    });
-    $('btnOpenGpuFromTranscribe').addEventListener('click', () => {
-      openGpuTurboDialog(false);
-    });
     $('btnStartTranscribeConfirm').addEventListener('click', runSingleTranscription);
     $('btnCancelTranscribe').addEventListener('click', () => api.cancelTranscription());
     $('btnAttachExistingSrt').addEventListener('click', async () => {
@@ -2604,77 +2256,6 @@
       navigator.clipboard.writeText(full).then(() => showToast('متن کامل کپی شد!'));
     });
 
-    // GPU Turbo dialog controls
-    $('chkGpuTurboEnabled').addEventListener('change', async (e) => {
-      const enabled = e.target.checked;
-      state.gpuTurbo = await api.setGpuEnabled(enabled);
-      state.settings.useWhisperGpu = enabled;
-      state.transcribeOpts.useWhisperGpu = enabled;
-      renderHomeHeader();
-      renderGpuTurboDialog();
-      if ($('dlgPreTranscribe').open) syncPreTranscribeUi();
-      showToast(enabled ? '🚀 توربوی NVIDIA CUDA برای تشخیص گفتار فعال شد' : 'موتور تشخیص گفتار روی CPU OpenBLAS قرار گرفت');
-    });
-    $('selGpuDevice').addEventListener('change', async (e) => {
-      const devIdx = Number(e.target.value || 0);
-      state.gpuTurbo = await api.setGpuEnabled($('chkGpuTurboEnabled').checked, devIdx);
-      renderGpuTurboDialog();
-    });
-    $('btnOpenGpuFolder').addEventListener('click', () => {
-      if (state.gpuTurbo && state.gpuTurbo.cudaEngineDir) {
-        api.openPath(state.gpuTurbo.cudaEngineDir);
-      }
-    });
-    $('btnUninstallGpuTurbo').addEventListener('click', async () => {
-      const ok = await openConfirmDialog('حذف موتور NVIDIA CUDA', 'فایل‌های موتور CUDA حذف شوند؟ (موتور CPU OpenBLAS همیشه سالم و آماده می‌ماند)');
-      if (!ok) return;
-      state.gpuTurbo = await api.uninstallGpuTurbo();
-      renderHomeHeader();
-      renderGpuTurboDialog();
-      if ($('dlgPreTranscribe').open) syncPreTranscribeUi();
-      showToast('موتور NVIDIA CUDA حذف شد و فضای دیسک آزاد گردید.');
-    });
-    $('btnImportLocalGpuZip').addEventListener('click', async () => {
-      try {
-        const res = await api.importGpuZip();
-        if (!res) return;
-        state.gpuTurbo = res;
-        state.settings.useWhisperGpu = true;
-        state.transcribeOpts.useWhisperGpu = true;
-        renderHomeHeader();
-        renderGpuTurboDialog();
-        if ($('dlgPreTranscribe').open) syncPreTranscribeUi();
-        showToast('🚀 موتور NVIDIA CUDA از فایل ZIP با موفقیت نصب و فعال شد!', 4500);
-      } catch (err) {
-        state.gpuTurbo = await api.getGpuStatus(false);
-        renderGpuTurboDialog();
-        showToast(err.message || 'فایل انتخاب‌شده بسته معتبر CUDA نیست', 5000);
-      }
-    });
-    $('btnRefreshGpuHw').addEventListener('click', async () => {
-      await openGpuTurboDialog(true);
-      showToast('وضعیت سخت‌افزار به‌روزرسانی شد');
-    });
-
-    // Models dialog extra buttons
-    $('btnImportLocalModel').addEventListener('click', async () => {
-      try {
-        const res = await api.pickModel();
-        if (!res) return;
-        state.modelCatalog = res;
-        renderHomeHeader();
-        renderModelsDialog();
-        showToast('مدل آفلاین با موفقیت وارد و فعال شد!');
-      } catch (err) {
-        showToast(err.message || 'فایل انتخاب‌شده مدل معتبر نیست', 4500);
-      }
-    });
-    $('btnOpenModelsFolder').addEventListener('click', () => {
-      if (state.modelCatalog && state.modelCatalog.modelsDir) {
-        api.openPath(state.modelCatalog.modelsDir);
-      }
-    });
-
     // Batch Queue dialog buttons
     $('btnBatchAddFiles').addEventListener('click', async () => {
       const paths = await api.pickMedia({ multi: true, audioOnly: false });
@@ -2690,12 +2271,6 @@
       renderBatchDialog();
     });
     $('btnBatchStart').addEventListener('click', async () => {
-      if (!state.modelCatalog || !state.modelCatalog.activeModel) {
-        showToast('ابتدا مدل آفلاین ۵۷۴ مگابایتی را نصب کنید.');
-        $('dlgBatch').close();
-        openModelsDialog();
-        return;
-      }
       const autoExports = {
         srt: $('chkBatchSrt').checked,
         vtt: $('chkBatchVtt').checked,

@@ -100,7 +100,6 @@ import ir.zirnevis.app.domain.model.WritingStyle
 import ir.zirnevis.app.domain.text.SrtFormatter
 import ir.zirnevis.app.engine.service.BackgroundExportState
 import ir.zirnevis.app.engine.service.BackgroundTranscriptionState
-import ir.zirnevis.app.engine.whisper.ResolvedModel
 import ir.zirnevis.app.ui.theme.ZirnevisPalette
 import ir.zirnevis.app.ui.theme.formatPersianPercent
 import ir.zirnevis.app.ui.theme.toPersian
@@ -119,7 +118,6 @@ private object VideoThumbnailCache {
 @Composable
 fun HomeScreen(
     projectsFlow: StateFlow<List<ProjectData>>,
-    activeModelFlow: StateFlow<ResolvedModel?>,
     bgTranscriptionFlow: StateFlow<BackgroundTranscriptionState>,
     bgExportFlow: StateFlow<BackgroundExportState>,
     vocabularyStore: CustomVocabularyStore,
@@ -138,7 +136,6 @@ fun HomeScreen(
     onImportSubtitleForPendingVideo: (Uri) -> Unit,
     onDismissPendingMedia: () -> Unit,
     onOpenActiveTranscription: () -> Unit,
-    onOpenModelManager: () -> Unit,
     onOpenHelpGuide: () -> Unit,
     onOpenProject: (String) -> Unit,
     onRenameProject: (String, String) -> Unit,
@@ -147,7 +144,6 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val projects by projectsFlow.collectAsState()
-    val activeModel by activeModelFlow.collectAsState()
     val bgTranscription by bgTranscriptionFlow.collectAsState()
     val bgExport by bgExportFlow.collectAsState()
     val vocab by vocabularyStore.vocabulary.collectAsState()
@@ -168,11 +164,9 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Minimalist Video Editor Top Bar with Custom App Logo, Help Guide & Model Status
+            // 1. Minimalist Video Editor Top Bar with Custom App Logo & Help Guide (built-in AI model needs zero download UI!)
             item(span = { GridItemSpan(2) }) {
                 EditorHomeTopBar(
-                    activeModel = activeModel,
-                    onOpenModelManager = onOpenModelManager,
                     onOpenHelpGuide = onOpenHelpGuide
                 )
             }
@@ -212,13 +206,8 @@ fun HomeScreen(
             // 3. CapCut-Style Big Clean "+ پروژه جدید" Creation Card (with Gallery + File Manager access!)
             item(span = { GridItemSpan(2) }) {
                 NewProjectHeroTile(
-                    modelReady = activeModel != null,
-                    onPickGallery = {
-                        if (activeModel != null) onPickVideoClick() else onOpenModelManager()
-                    },
-                    onPickFileManager = {
-                        if (activeModel != null) onPickVideoFromFileManagerClick() else onOpenModelManager()
-                    }
+                    onPickGallery = onPickVideoClick,
+                    onPickFileManager = onPickVideoFromFileManagerClick
                 )
             }
 
@@ -229,9 +218,7 @@ fun HomeScreen(
                     iconTint = ZirnevisPalette.AccentCyan,
                     title = "صدا به زیرنویس",
                     subtitle = "ویس، پرده‌سبز، SRT",
-                    onClick = {
-                        if (activeModel != null) onPickAudioClick() else onOpenModelManager()
-                    }
+                    onClick = onPickAudioClick
                 )
             }
             item {
@@ -358,11 +345,8 @@ fun HomeScreen(
 
 @Composable
 private fun EditorHomeTopBar(
-    activeModel: ResolvedModel?,
-    onOpenModelManager: () -> Unit,
     onOpenHelpGuide: () -> Unit
 ) {
-    val isReady = activeModel != null
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -394,52 +378,29 @@ private fun EditorHomeTopBar(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(
-                onClick = onOpenHelpGuide,
-                shape = CircleShape,
-                color = Color(0xFF161A26),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+        Surface(
+            onClick = onOpenHelpGuide,
+            shape = RoundedCornerShape(50.dp),
+            color = Color(0xFF161A26),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.HelpOutline,
-                        contentDescription = "راهنما",
-                        tint = ZirnevisPalette.AccentCyan,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
-
-            Surface(
-                onClick = onOpenModelManager,
-                shape = RoundedCornerShape(50.dp),
-                color = if (isReady) Color(0xFF12231D) else Color(0xFF282012),
-                border = BorderStroke(
-                    1.dp,
-                    if (isReady) ZirnevisPalette.SuccessGreen.copy(alpha = 0.4f) else ZirnevisPalette.AccentGold.copy(alpha = 0.5f)
+                Icon(
+                    Icons.AutoMirrored.Rounded.HelpOutline,
+                    contentDescription = "راهنما",
+                    tint = ZirnevisPalette.AccentCyan,
+                    modifier = Modifier.size(18.dp)
                 )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (isReady) ZirnevisPalette.SuccessGreen else ZirnevisPalette.AccentGold)
-                    )
-                    Text(
-                        text = if (isReady) "مدل آماده" else "نصب مدل",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isReady) ZirnevisPalette.SuccessGreen else ZirnevisPalette.AccentGold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                Text(
+                    text = "راهنما",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ZirnevisPalette.AccentCyan
+                )
             }
         }
     }
@@ -499,7 +460,6 @@ private fun FirstRunWelcomeTipCard(
 
 @Composable
 private fun NewProjectHeroTile(
-    modelReady: Boolean,
     onPickGallery: () -> Unit,
     onPickFileManager: () -> Unit
 ) {
@@ -526,57 +486,49 @@ private fun NewProjectHeroTile(
                 Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Text(
-                text = if (modelReady) "پروژه جدید ویدیو" else "ابتدا مدل ۵۷۴ مگی را نصب کن",
+                text = "پروژه جدید ویدیو",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Black,
                 color = Color.White
             )
-            if (modelReady) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = onPickGallery,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
                 ) {
-                    Surface(
-                        onClick = onPickGallery,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.White.copy(alpha = 0.22f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("از گالری", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    }
-                    Surface(
-                        onClick = onPickFileManager,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.Black.copy(alpha = 0.24f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("از فایل منیجر", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("از گالری", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 }
-            } else {
-                Text(
-                    text = "انتخاب ویدیو از گالری یا فایل منیجر و تولید زیرنویس خودکار",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.88f)
-                )
+                Surface(
+                    onClick = onPickFileManager,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.Black.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("از فایل منیجر", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
             }
         }
     }
@@ -975,9 +927,6 @@ private fun PreTranscribeOptionsSheet(
         }
         OptionToggleRow("حذف خودکار تکیه‌کلام‌ها", "پاکسازی «اِمم»، «اِاِ» و مکث‌های اضافی", options.removeFillers) {
             onOptionsChange(options.copy(removeFillers = it))
-        }
-        OptionToggleRow("همگام‌سازی استودیویی کلمات (DTW)", "دقت بالاتر در زمان‌بندی کلمه‌ها (کمی زمان‌برتر)", options.useDtwWordSync) {
-            onOptionsChange(options.copy(useDtwWordSync = it))
         }
 
         Button(

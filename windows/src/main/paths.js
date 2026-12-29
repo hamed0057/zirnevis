@@ -32,9 +32,7 @@ function getAppPaths(electronApp) {
   const bundledModelsDir = path.join(resourceRoot, 'models');
   const iconPath = path.join(resourceRoot, 'icon.png');
 
-  const userModelsDir = path.join(dataDir, 'models');
-  const userEnginesDir = path.join(dataDir, 'engines');
-  const cudaEngineDir = path.join(userEnginesDir, 'cuda');
+  const unpackedModelsDir = path.join(dataDir, 'tinyasr_v2_models');
   const userFontsDir = path.join(dataDir, 'custom_fonts');
   const projectsDir = path.join(dataDir, 'projects');
   const cacheDir = path.join(dataDir, 'cache');
@@ -42,7 +40,7 @@ function getAppPaths(electronApp) {
     ? path.join(electronApp.getPath('videos'), 'Zirnevis Studio')
     : path.join(os.homedir(), 'Videos', 'Zirnevis Studio');
 
-  for (const dir of [dataDir, userModelsDir, userEnginesDir, userFontsDir, projectsDir, cacheDir]) {
+  for (const dir of [dataDir, unpackedModelsDir, userFontsDir, projectsDir, cacheDir]) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -54,14 +52,15 @@ function getAppPaths(electronApp) {
     binDir,
     ffmpegPath: path.join(binDir, 'ffmpeg.exe'),
     ffprobePath: path.join(binDir, 'ffprobe.exe'),
-    whisperCliPath: path.join(binDir, 'whisper-cli.exe'),
-    sileroVadPath: path.join(bundledModelsDir, 'ggml-silero-v6.2.0.bin'),
+    tinyAsrCliPath: path.join(binDir, 'tinyasr-cli.exe'),
+    bundledFaModelGzPath: path.join(bundledModelsDir, 'fa.tzf.gz'),
+    bundledEnModelGzPath: path.join(bundledModelsDir, 'en-ru-uk.tzf.gz'),
+    bundledLidModelGzPath: path.join(bundledModelsDir, 'tinylid.bin.gz'),
+    bundledVadModelGzPath: path.join(bundledModelsDir, 'silero_vad.onnx.gz'),
     bundledFontsDir,
     bundledModelsDir,
+    unpackedModelsDir,
     iconPath,
-    userModelsDir,
-    userEnginesDir,
-    cudaEngineDir,
     userFontsDir,
     projectsDir,
     cacheDir,

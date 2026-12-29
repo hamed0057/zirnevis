@@ -9,7 +9,6 @@ const { getAppPaths } = require('./paths');
 const { StudioStore } = require('./store');
 const { ModelManager } = require('./modelManager');
 const { FfmpegTools } = require('./ffmpegTools');
-const { GpuTurboManager } = require('./gpuTurboManager');
 const { WhisperEngine } = require('./whisperEngine');
 const { BatchQueueManager } = require('./batchQueue');
 const constants = require('../shared/constants');
@@ -46,7 +45,6 @@ let appPaths = null;
 let store = null;
 let modelManager = null;
 let ffmpegTools = null;
-let gpuTurboManager = null;
 let whisperEngine = null;
 let batchQueue = null;
 let activeExportSession = null;
@@ -172,12 +170,19 @@ function createMainWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+    if (process.env.ZIRNEVIS_SMOKE_TEST !== '1') {
+      mainWindow.show();
+    }
   });
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
   if (process.env.ZIRNEVIS_SMOKE_TEST === '1') {
+    mainWindow.webContents.enableDeviceEmulation({
+      screenPosition: 'desktop',
+      screenSize: { width: 1360, height: 860 },
+      viewSize: { width: 1360, height: 860 }
+    });
     const errors = [];
     mainWindow.webContents.on('console-message', (_, level, message) => {
       if (level >= 2) errors.push(message);
@@ -187,40 +192,52 @@ function createMainWindow() {
       app.exit(1);
     });
     mainWindow.webContents.once('did-finish-load', async () => {
-      await new Promise((r) => setTimeout(r, 2200));
       try {
-        const res = await mainWindow.webContents.executeJavaScript(`(() => {
-          const b1 = document.getElementById('btnPickVideo');
-          const b2 = document.getElementById('btnPickAudio');
-          const b3 = document.getElementById('btnPickBatch');
-          const r1 = b1 ? b1.getBoundingClientRect() : null;
-          const r2 = b2 ? b2.getBoundingClientRect() : null;
-          const r3 = b3 ? b3.getBoundingClientRect() : null;
-          const allThreeInOneRow = Boolean(
-            r1 && r2 && r3 && r1.height > 20 &&
-            Math.abs(r1.top - r2.top) <= 4 &&
-            Math.abs(r1.top - r3.top) <= 4
-          );
-          const hintEl = document.getElementById('canvasHintBadge');
-          const hintText = hintEl ? hintEl.textContent.trim() : '';
-          return {
-            title: document.title,
-            hasHeroBtn: Boolean(b1),
-            allThreeInOneRow,
-            hasGpuTurboBtn: Boolean(document.getElementById('btnGpuTurbo') && document.getElementById('dlgGpuTurbo')),
-            hintCompact: hintText.length > 0 && hintText.length <= 50,
-            presetsCount: document.querySelectorAll('.preset-card').length,
-            fontsCount: document.querySelectorAll('.font-tile').length,
-            ratiosCount: document.querySelectorAll('.ratio-card').length,
-            loadedFonts: document.fonts ? document.fonts.size : 0
-          };
-        })()`);
+        let res = null;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await new Promise((r) => setTimeout(r, 300));
+          res = await mainWindow.webContents.executeJavaScript(`(() => {
+            const b1 = document.getElementById('btnPickVideo');
+            const b2 = document.getElementById('btnPickAudio');
+            const b3 = document.getElementById('btnPickBatch');
+            const r1 = b1 ? b1.getBoundingClientRect() : null;
+            const r2 = b2 ? b2.getBoundingClientRect() : null;
+            const r3 = b3 ? b3.getBoundingClientRect() : null;
+            const allThreeInOneRow = Boolean(
+              r1 && r2 && r3 && r1.height > 20 &&
+              Math.abs(r1.top - r2.top) <= 4 &&
+              Math.abs(r1.top - r3.top) <= 4
+            );
+            const hintEl = document.getElementById('canvasHintBadge');
+            const hintText = hintEl ? hintEl.textContent.trim() : '';
+            return {
+              title: document.title,
+              innerWidth: window.innerWidth,
+              r1: r1 ? { top: Math.round(r1.top), height: Math.round(r1.height), width: Math.round(r1.width) } : null,
+              r2: r2 ? { top: Math.round(r2.top), height: Math.round(r2.height), width: Math.round(r2.width) } : null,
+              r3: r3 ? { top: Math.round(r3.top), height: Math.round(r3.height), width: Math.round(r3.width) } : null,
+              hasHeroBtn: Boolean(b1),
+              allThreeInOneRow,
+              noModelsUi: !document.getElementById('btnOpenModels') && !document.getElementById('dlgModels') && !document.getElementById('dlgGpuTurbo'),
+              hasHwEncoderPill: Boolean(document.getElementById('hwEncoderPill')),
+              hintCompact: hintText.length > 0 && hintText.length <= 50,
+              presetsCount: document.querySelectorAll('.preset-card').length,
+              fontsCount: document.querySelectorAll('.font-tile').length,
+              ratiosCount: document.querySelectorAll('.ratio-card').length,
+              loadedFonts: document.fonts ? document.fonts.size : 0
+            };
+          })()`);
+          if (errors.length > 0 || (res.presetsCount === 18 && res.loadedFonts >= 19 && res.allThreeInOneRow)) {
+            break;
+          }
+        }
         console.log('SMOKE_RESULT=' + JSON.stringify({ ...res, errors }));
         app.exit(
           errors.length === 0 &&
           res.hasHeroBtn &&
           res.allThreeInOneRow &&
-          res.hasGpuTurboBtn &&
+          res.noModelsUi &&
+          res.hasHwEncoderPill &&
           res.hintCompact &&
           res.presetsCount === 18 &&
           res.fontsCount === 19 &&
@@ -243,13 +260,11 @@ function registerIpcHandlers() {
   // --- App Bootstrap & Info ---
   ipcMain.handle('app:bootstrap', async () => {
     const hwEncoder = await ffmpegTools.detectBestH264Encoder();
-    const gpuTurbo = await gpuTurboManager.getStatus(false);
     return {
       version: app.getVersion(),
       platform: process.platform,
       arch: process.arch,
       hwEncoder,
-      gpuTurbo,
       settings: store.getSettings(),
       projects: store.listProjects(),
       customStyles: store.listCustomStyles(),
@@ -344,19 +359,6 @@ function registerIpcHandlers() {
     return { imported, allFonts: store.listCustomFonts() };
   });
 
-  ipcMain.handle('dialog:pickModel', async () => {
-    const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'انتخاب فایل مدل Whisper GGML (.bin / .obb)',
-      properties: ['openFile'],
-      filters: [
-        { name: 'مدل آفلاین Whisper (.bin / .obb)', extensions: ['bin', 'obb'] },
-        { name: 'همه فایل‌ها', extensions: ['*'] }
-      ]
-    });
-    if (res.canceled || !res.filePaths[0]) return null;
-    return modelManager.importLocalModel(res.filePaths[0]);
-  });
-
   ipcMain.handle('dialog:pickFolder', async () => {
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'انتخاب پوشه ذخیره خروجی‌ها',
@@ -390,54 +392,8 @@ function registerIpcHandlers() {
     return `zirnevis-media://file?p=${Buffer.from(String(filePath), 'utf8').toString('base64url')}`;
   });
 
-  // --- Offline Model Manager ---
+  // --- Built-in Offline TinyASR Models Status ---
   ipcMain.handle('models:status', () => modelManager.getCatalogStatus());
-  ipcMain.handle('models:select', (_, modelId) => modelManager.selectActiveModel(modelId));
-  ipcMain.handle('models:delete', (_, modelId) => modelManager.deleteModel(modelId));
-  ipcMain.handle('models:cancelDownload', () => {
-    modelManager.cancelDownload();
-    return modelManager.getCatalogStatus();
-  });
-  ipcMain.handle('models:download', async (_, modelId) => {
-    return modelManager.downloadModel(modelId, (state) => {
-      sendToRenderer('models:downloadProgress', state);
-    });
-  });
-
-  // --- NVIDIA CUDA GPU Turbo Engine for Whisper ---
-  ipcMain.handle('gpu:status', (_, forceRefresh = false) => gpuTurboManager.getStatus(Boolean(forceRefresh)));
-  ipcMain.handle('gpu:setEnabled', async (_, { enabled, deviceIndex }) => {
-    const patch = { useWhisperGpu: Boolean(enabled) };
-    if (deviceIndex !== undefined && Number.isFinite(Number(deviceIndex))) {
-      patch.whisperGpuDeviceIndex = Number(deviceIndex);
-    }
-    store.updateSettings(patch);
-    return gpuTurboManager.getStatus(false);
-  });
-  ipcMain.handle('gpu:install', async (_, variantId) => {
-    return gpuTurboManager.installVariant(variantId, (dlState) => {
-      sendToRenderer('gpu:downloadProgress', dlState);
-    });
-  });
-  ipcMain.handle('gpu:cancelInstall', async () => {
-    gpuTurboManager.cancelDownload();
-    return gpuTurboManager.getStatus(false);
-  });
-  ipcMain.handle('gpu:importZip', async () => {
-    const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'انتخاب فایل فشرده موتور NVIDIA CUDA (whisper-bin-win-cuda-*.zip)',
-      properties: ['openFile'],
-      filters: [
-        { name: 'بسته رسمی Whisper CUDA (.zip)', extensions: ['zip'] },
-        { name: 'همه فایل‌ها', extensions: ['*'] }
-      ]
-    });
-    if (res.canceled || !res.filePaths[0]) return null;
-    return gpuTurboManager.importLocalZip(res.filePaths[0], (dlState) => {
-      sendToRenderer('gpu:downloadProgress', dlState);
-    });
-  });
-  ipcMain.handle('gpu:uninstall', async () => gpuTurboManager.uninstallCudaEngine());
 
   // --- Projects & Custom Data ---
   ipcMain.handle('projects:list', () => store.listProjects());
@@ -606,9 +562,11 @@ app.whenReady().then(() => {
   store = new StudioStore(appPaths);
   modelManager = new ModelManager(appPaths, store);
   ffmpegTools = new FfmpegTools(appPaths);
-  gpuTurboManager = new GpuTurboManager(appPaths, ffmpegTools, store);
-  whisperEngine = new WhisperEngine(appPaths, ffmpegTools, modelManager, store, gpuTurboManager);
+  whisperEngine = new WhisperEngine(appPaths, ffmpegTools, modelManager, store);
   batchQueue = new BatchQueueManager(whisperEngine, store);
+
+  // Pre-unpack built-in TinyASR Persian model silently on launch so first transcription is instant
+  modelManager.warmupInBackground();
 
   registerMediaProtocol();
   registerIpcHandlers();
@@ -621,8 +579,6 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   try { whisperEngine && whisperEngine.cancel(); } catch {}
-  try { modelManager && modelManager.cancelDownload(); } catch {}
-  try { gpuTurboManager && gpuTurboManager.cancelDownload(); } catch {}
   try { activeExportSession && activeExportSession.cancel(); } catch {}
 });
 

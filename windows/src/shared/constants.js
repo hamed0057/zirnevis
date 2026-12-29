@@ -3,61 +3,36 @@
 /**
  * Zirnevis Studio Desktop — Shared Constants, 18 Viral Subtitle Styles,
  * 6 One-Tap Style Packs, 19 Bundled Persian Fonts, 8 Aspect Ratios,
- * 6 Desktop Export Modes, and Multi-Model Offline Whisper Catalog.
+ * 5 Desktop Export Modes, and Built-in Offline TinyASR v2 Catalog.
  */
 
 const GITHUB_REPO = 'hamed0057/zirnevis';
-const GITHUB_RELEASE_TAG = 'v1.0.0';
+const GITHUB_RELEASE_TAG = 'v2.0.0';
 
 const OFFLINE_MODELS = [
   {
-    id: 'persian_large_v3_turbo_q5_0',
-    persianName: 'مدل فارسی حرفه‌ای (Large-v3-Turbo Q5)',
-    badge: 'پیشنهادی ★',
+    id: 'tinyasr_persian_v2',
+    persianName: 'موتور فارسی داخلی TinyASR v2',
+    badge: 'داخلی و آماده ★',
     description:
-      'بالاترین دقت در فارسی محاوره‌ای، رسمی و کلمات انگلیسی — کاملاً رایگان، سریع و ۱۰۰٪ آفلاین (همان مدل ویژه نسخه اندروید)',
-    fileName: 'ggml-large-v3-turbo-persian-q5_0.bin',
-    expectedSizeBytes: 574041195,
-    sizeMb: 574,
-    sha256: 'd832fe5cd81c756bc1962765cff4a33cacde00a7701809837875245870b6d5a8',
-    dtwPreset: 'large.v3.turbo',
+      'مدل هوشمند داخلی فارسی با دقت فوق‌العاده در فارسی محاوره‌ای، رسمی، نیم‌فاصله و کلمات انگلیسی — بدون نیاز به دانلود و ۱۰۰٪ آفلاین',
+    fileName: 'fa.tzf',
+    bundledGzFileName: 'fa.tzf.gz',
+    sizeMb: 34,
     recommended: true,
-    downloadUrls: [
-      `https://github.com/${GITHUB_REPO}/releases/download/${GITHUB_RELEASE_TAG}/ggml-large-v3-turbo-persian-q5_0.bin`,
-      'https://huggingface.co/pejmans21/whisper-large-v3-turbo-persian-ggml/resolve/main/ggml-large-v3-turbo-persian-q5_0.bin'
-    ]
+    builtIn: true
   },
   {
-    id: 'multilingual_large_v3_turbo_q8_0',
-    persianName: 'مدل استودیویی چندزبانه (Large-v3-Turbo Q8)',
-    badge: 'استودیویی PC',
+    id: 'tinyasr_english_v2',
+    persianName: 'موتور انگلیسی داخلی TinyASR v2',
+    badge: 'داخلی',
     description:
-      'مدل ۸۷۴ مگابایتی مخصوص کامپیوتر با دقت فوق‌العاده در ۹۹ زبان (عالی برای ویدیوهای انگلیسی، عربی، ترکی و ترجمه هم‌زمان)',
-    fileName: 'ggml-large-v3-turbo-q8_0.bin',
-    expectedSizeBytes: 874188075,
-    sizeMb: 874,
-    sha256: null,
-    dtwPreset: 'large.v3.turbo',
+      'مدل هوشمند داخلی انگلیسی برای ویدیوها و پادکست‌های انگلیسی — ۱۰۰٪ آفلاین و آماده استفاده',
+    fileName: 'en-ru-uk.tzf',
+    bundledGzFileName: 'en-ru-uk.tzf.gz',
+    sizeMb: 32,
     recommended: false,
-    downloadUrls: [
-      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin'
-    ]
-  },
-  {
-    id: 'multilingual_medium_q5_0',
-    persianName: 'مدل سبک و سریع چندزبانه (Medium Q5)',
-    badge: 'سبک و سریع',
-    description:
-      'مناسب برای لپ‌تاپ‌های قدیمی یا رم ۴ گیگابایت — سرعت بالا در فارسی و انگلیسی با حجم کمتر',
-    fileName: 'ggml-medium-q5_0.bin',
-    expectedSizeBytes: 539212467,
-    sizeMb: 539,
-    sha256: null,
-    dtwPreset: 'medium',
-    recommended: false,
-    downloadUrls: [
-      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin'
-    ]
+    builtIn: true
   }
 ];
 
@@ -155,7 +130,7 @@ const WATERMARK_POSITIONS = [
 const SPEECH_LANGUAGES = [
   { id: 'PERSIAN', persianTitle: 'فارسی', whisperCode: 'fa' },
   { id: 'ENGLISH', persianTitle: 'انگلیسی', whisperCode: 'en' },
-  { id: 'AUTO', persianTitle: 'خودکار (۹۹ زبان)', whisperCode: 'auto' }
+  { id: 'AUTO', persianTitle: 'خودکار (فارسی / انگلیسی)', whisperCode: 'auto' }
 ];
 
 function defaultStyleForPreset(presetId) {

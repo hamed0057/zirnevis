@@ -37,9 +37,19 @@ import kotlin.math.sin
 class V2FeaturesTest {
 
     @Test
-    fun `only flagship 574MB Persian Turbo model is configured`() {
+    fun `only bundled TinyASR Persian v2 model is configured and assets exist`() {
         assertEquals(1, WhisperModelSpec.ALL_MODELS.size)
-        assertEquals(574, WhisperModelSpec.ALL_MODELS.first().sizeMb)
+        val spec = WhisperModelSpec.ALL_MODELS.first()
+        assertTrue("Expected bundled APK model", spec.isBundledInApk)
+        assertTrue("Expected ~36 MB compact Persian model, got ${spec.sizeMb} MB", spec.sizeMb in 30..45)
+
+        val modelsDir = listOf(
+            File("src/main/assets/models"),
+            File("app/src/main/assets/models")
+        ).firstOrNull { it.isDirectory }
+        assertNotNull("Bundled models asset directory must exist", modelsDir)
+        assertTrue("Missing fa.tzf.gz asset", File(modelsDir!!, "fa.tzf.gz").length() > 25_000_000L)
+        assertTrue("Missing silero_vad.onnx.gz asset", File(modelsDir, "silero_vad.onnx.gz").length() > 500_000L)
     }
 
     @Test

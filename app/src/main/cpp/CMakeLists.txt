@@ -1,67 +1,43 @@
 cmake_minimum_required(VERSION 3.18)
-project(zirnevis_whisper LANGUAGES C CXX)
+project(zirnevis_tinyasr LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# ALWAYS compile ggml and whisper.cpp with full -O3 optimization even in Android Debug APKs!
-set(CMAKE_C_FLAGS_DEBUG "-O3 -DNDEBUG" CACHE STRING "" FORCE)
-set(CMAKE_CXX_FLAGS_DEBUG "-O3 -DNDEBUG" CACHE STRING "" FORCE)
-set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG" CACHE STRING "" FORCE)
-set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG" CACHE STRING "" FORCE)
-add_compile_options(-O3 -DNDEBUG)
+set(TINYASR_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/../../../../third_party/tinyasr/include")
+set(TINYASR_STATIC_LIB "${CMAKE_SOURCE_DIR}/prebuilt/${ANDROID_ABI}/libtinyasr.a")
 
-set(WHISPER_DIR "${CMAKE_SOURCE_DIR}/../../../../third_party/whisper.cpp")
-
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
-set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
-set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
-set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-
-add_subdirectory("${WHISPER_DIR}/ggml" "${CMAKE_CURRENT_BINARY_DIR}/ggml")
+if (NOT EXISTS "${TINYASR_STATIC_LIB}")
+    message(FATAL_ERROR "Missing prebuilt TinyASR library for ABI ${ANDROID_ABI}: ${TINYASR_STATIC_LIB}")
+endif()
 
 find_library(LOG_LIB log)
-find_library(ANDROID_LIB android)
+find_library(DL_LIB dl)
 
-add_library(zirnevis_whisper SHARED
-    "${WHISPER_DIR}/src/whisper.cpp"
-    "${WHISPER_DIR}/src/aneforge/whisper-aneforge.cpp"
-    "${CMAKE_SOURCE_DIR}/zirnevis_whisper_jni.cpp"
+add_library(zirnevis_tinyasr SHARED
+    "${CMAKE_SOURCE_DIR}/zirnevis_tinyasr_jni.cpp"
 )
 
-target_include_directories(zirnevis_whisper PRIVATE
-    "${WHISPER_DIR}"
-    "${WHISPER_DIR}/include"
-    "${WHISPER_DIR}/src"
-    "${WHISPER_DIR}/ggml/include"
-    "${WHISPER_DIR}/ggml/src"
-    "${WHISPER_DIR}/ggml/src/ggml-cpu"
+target_include_directories(zirnevis_tinyasr PRIVATE
+    "${TINYASR_INCLUDE_DIR}"
 )
 
-target_compile_definitions(zirnevis_whisper PRIVATE
-    GGML_USE_CPU
-    WHISPER_VERSION="1.9.6"
-)
-
-target_compile_options(zirnevis_whisper PRIVATE
+target_compile_options(zirnevis_tinyasr PRIVATE
     -O3
     -DNDEBUG
     -ffunction-sections
     -fdata-sections
 )
 
-if (ANDROID_ABI STREQUAL "armeabi-v7a")
-    target_compile_options(zirnevis_whisper PRIVATE -mfpu=neon-vfpv4)
-endif()
+target_link_options(zirnevis_tinyasr PRIVATE
+    -Wl,--gc-sections
+    -Wl,-z,max-page-size=16384
+)
 
-target_link_options(zirnevis_whisper PRIVATE -Wl,--gc-sections)
-
-target_link_libraries(zirnevis_whisper
+target_link_libraries(zirnevis_tinyasr
     PRIVATE
-    ggml
+    "${TINYASR_STATIC_LIB}"
     ${LOG_LIB}
-    ${ANDROID_LIB}
+    ${DL_LIB}
     m
 )

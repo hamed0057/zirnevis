@@ -11,6 +11,7 @@ import ir.zirnevis.app.domain.model.WhisperModelSpec
 import ir.zirnevis.app.engine.audio.AudioChunkSplitter
 import ir.zirnevis.app.engine.export.VfrGapFillerEffect
 import ir.zirnevis.app.engine.renderer.SubtitleCanvasRenderer
+import ir.zirnevis.app.engine.tinyasr.TinyAsrWordParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,12 +107,34 @@ class ExportSmoothnessTest {
     }
 
     @Test
-    fun androidPersianModel_hasDualMirrorDownloadUrlsAndPersianDefault() {
-        val spec = WhisperModelSpec.PERSIAN_TURBO_Q5
-        assertEquals(2, spec.allDownloadUrls.size)
-        assertTrue(spec.allDownloadUrls[0].contains("github.com/hamed0057/zirnevis"))
-        assertTrue(spec.allDownloadUrls[1].contains("huggingface.co"))
+    fun androidPersianModel_isBundledTinyAsrAndParsesWordsCleanly() {
+        val spec = WhisperModelSpec.PERSIAN_TINYASR_V2
+        assertTrue(spec.isBundledInApk)
+        assertEquals("fa.tzf", spec.fileName)
         assertEquals(SpeechLanguage.PERSIAN, TranscriptionOptions().speechLanguage)
+
+        val sampleJson = """
+            [
+              {"text":"مایکروسافت","start":0.16,"end":0.48},
+              {"text":"سریع‌ترش","start":0.52,"end":0.94},
+              {"text":"\n\n","start":0.94,"end":0.94,"join":true},
+              {"text":"کرده","start":1.50,"end":1.82},
+              {"text":".","start":1.82,"end":1.85,"join":true}
+            ]
+        """.trimIndent()
+        val parsed = TinyAsrWordParser.parseWordsChunk(sampleJson)
+        assertEquals(3, parsed.size)
+        assertEquals("مایکروسافت", parsed[0].text)
+        assertEquals(160L, parsed[0].startMs)
+        assertEquals(480L, parsed[0].endMs)
+        assertEquals("سریع‌ترش", parsed[1].text)
+        assertEquals("کرده.", parsed[2].text)
+
+        // Micro-gap (40ms between 480 and 520) bridges smoothly while real 560ms pause stays intact!
+        val finalized = TinyAsrWordParser.finalizeMonotonicWords(parsed)
+        assertEquals(520L, finalized[0].endMs)
+        assertEquals(940L, finalized[1].endMs)
+        assertEquals(1500L, finalized[2].startMs)
     }
 
     @Test

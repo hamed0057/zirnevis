@@ -26,7 +26,6 @@ contextBridge.exposeInMainWorld('zirnevisApi', {
   pickMedia: (opts) => ipcRenderer.invoke('dialog:pickMedia', opts),
   pickSubtitle: () => ipcRenderer.invoke('dialog:pickSubtitle'),
   pickFont: () => ipcRenderer.invoke('dialog:pickFont'),
-  pickModel: () => ipcRenderer.invoke('dialog:pickModel'),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   saveFile: (opts) => ipcRenderer.invoke('dialog:saveFile', opts),
 
@@ -36,22 +35,8 @@ contextBridge.exposeInMainWorld('zirnevisApi', {
   buildPreviewProxy: (projectId, videoPath) => ipcRenderer.invoke('media:buildProxy', { projectId, videoPath }),
   toMediaUrl: (filePath) => ipcRenderer.invoke('media:toMediaUrl', filePath),
 
-  // Models
+  // Built-in Offline TinyASR Models
   getModelStatus: () => ipcRenderer.invoke('models:status'),
-  selectModel: (modelId) => ipcRenderer.invoke('models:select', modelId),
-  deleteModel: (modelId) => ipcRenderer.invoke('models:delete', modelId),
-  downloadModel: (modelId) => ipcRenderer.invoke('models:download', modelId),
-  cancelModelDownload: () => ipcRenderer.invoke('models:cancelDownload'),
-  onModelDownloadProgress: (cb) => onEvent('models:downloadProgress', cb),
-
-  // NVIDIA CUDA GPU Turbo for Whisper
-  getGpuStatus: (forceRefresh = false) => ipcRenderer.invoke('gpu:status', forceRefresh),
-  setGpuEnabled: (enabled, deviceIndex) => ipcRenderer.invoke('gpu:setEnabled', { enabled, deviceIndex }),
-  installGpuTurbo: (variantId) => ipcRenderer.invoke('gpu:install', variantId),
-  cancelGpuInstall: () => ipcRenderer.invoke('gpu:cancelInstall'),
-  importGpuZip: () => ipcRenderer.invoke('gpu:importZip'),
-  uninstallGpuTurbo: () => ipcRenderer.invoke('gpu:uninstall'),
-  onGpuDownloadProgress: (cb) => onEvent('gpu:downloadProgress', cb),
 
   // Projects, Styles, Fonts, Vocabulary
   listProjects: () => ipcRenderer.invoke('projects:list'),

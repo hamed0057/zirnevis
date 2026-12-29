@@ -24,8 +24,8 @@ android {
         applicationId = "ir.zirnevis.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 4
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -94,7 +94,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("bin")
+        noCompress += listOf("bin", "gz")
     }
 
     packaging {
@@ -108,7 +108,6 @@ android {
 }
 
 dependencies {
-    implementation(project(":native_v8fp16"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
